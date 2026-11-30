@@ -288,9 +288,9 @@ func (r *SpecAnalysis) checkNoRunAhead(now time.Time) {
 	}
 	span := s.searchSpan()
 	if y, ok := firstYearAfter(s, now.In(s.Location).Year()+span); ok {
-		unit := "years"
+		unit := years.name + "s"
 		if span == 1 {
-			unit = "year"
+			unit = years.name
 		}
 		r.Warnings = append(r.Warnings, fmt.Sprintf("the next run is in %d, after the %d %s Next searches; raise the limit with WithMaxSearchYears", y, span, unit))
 		return

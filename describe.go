@@ -154,6 +154,16 @@ func (p Parser) specZone(spec string, sch Schedule) (*time.Location, error) {
 	return loc, err
 }
 
+// describeFields returns specFields' results for spec and its schedule sch,
+// with the zone from specZone.
+func (p Parser) describeFields(spec string, sch Schedule) (loc *time.Location, descriptor string, fields []string, yearField string, err error) {
+	if loc, err = p.specZone(spec, sch); err != nil {
+		return nil, "", nil, "", err
+	}
+	descriptor, fields, yearField, err = p.fieldsOf(spec)
+	return loc, descriptor, fields, yearField, err
+}
+
 // describe returns the description of spec and its note (N1–N8). sched is
 // the scheduler's zone; nil gives no shift from it.
 func (p Parser) describe(spec string, sched *time.Location) (desc, note string, err error) {
@@ -163,11 +173,7 @@ func (p Parser) describe(spec string, sched *time.Location) (desc, note string, 
 	if err != nil {
 		return "", "", err
 	}
-	loc, err := p.specZone(spec, sch)
-	if err != nil {
-		return "", "", err
-	}
-	descriptor, fields, yearField, err := p.fieldsOf(spec)
+	loc, descriptor, fields, yearField, err := p.describeFields(spec, sch)
 	if err != nil {
 		return "", "", err
 	}
