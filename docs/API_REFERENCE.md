@@ -2992,6 +2992,21 @@ func AnalyzeSpec(spec string, options ...ParseOption) SpecAnalysis
 AnalyzeSpec provides detailed analysis of a cron expression including validation
 status, next run time, parsed fields, timezone, and warnings.
 
+`Warnings` holds a line for each of these cases:
+
+| Case | Example | Warning |
+|---|---|---|
+| Day of month and day of week both restricted, without `DowOrDom` | `0 9 15 * FRI` | `both day-of-month and day-of-week are restricted - using AND logic …` |
+| No date matches the day, month and year fields, decided from the fields as the description's "never runs" | `0 0 30 2 *` | `never runs - no calendar date matches the day-of-month, day-of-week, month and year fields together` (with `H` in a date field: `…, for any hash key`) |
+| The years have passed | `0 0 1 1 * 2020` | `no run left - every date it matches is in the past` |
+| The next run lies beyond the years `Next` searches | `0 0 * 2 MON#5` | `no run within the next 5 years, the limit Next searches - …; raise the limit with WithMaxSearchYears` |
+| An hour range wraps past midnight on a restricted day | `0 22-2/2 * * 5` | `hours 22-2/2 wrap past midnight, but the day applies to each run: hours 0 and 2 run on Friday, not Saturday. For Friday night into Saturday, use two schedules: "0 22 * * 5" and "0 0,2 * * 6"` |
+
+The wrapped-range warning names the two schedules only when they run the night
+into the next day exactly: one hour item without `H`, the day of the week
+written as days and ranges, and no restriction on the day of the month, month
+or year.
+
 ```go
 func (p Parser) AnalyzeSpec(spec string, opts ...DescribeOption) SpecAnalysis
 ```

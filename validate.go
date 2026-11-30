@@ -58,8 +58,10 @@ type SpecAnalysis struct {
 	DescriptionNote string
 
 	// Warnings contains non-fatal warnings about the schedule.
-	// These don't prevent parsing but may indicate unexpected behavior.
-	// Example: "DOM and DOW both restricted - using AND logic (use DowOrDom for OR)"
+	// These don't prevent parsing but may indicate unexpected behavior:
+	// day of month and day of week both restricted (AND logic), a spec that
+	// never runs, one with no run ahead, and an hour range that wraps past
+	// midnight on a restricted day. See docs/API_REFERENCE.md.
 	Warnings []string
 }
 
