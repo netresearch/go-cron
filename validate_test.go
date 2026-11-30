@@ -1306,3 +1306,44 @@ func TestValidateSpecPanicsOnInvalidOptions(t *testing.T) {
 		})
 	}
 }
+
+// TestAnalyzeSpecNeverRuns checks the never-runs warning: it fires exactly when
+// the description is "never runs", decided from the fields.
+func TestAnalyzeSpecNeverRuns(t *testing.T) {
+	const never = "never runs - no calendar date matches the day-of-month, day-of-week, month and year fields together"
+	const anyKey = ", for any hash key"
+	p := NewParser(Minute | Hour | Dom | Month | Dow | YearOptional | Descriptor | Hash | DomL | DomW | DowNth | DowLast).WithHashKey("job")
+	tests := []struct {
+		spec string
+		want string // "" for no warning
+	}{
+		{"0 0 30 2 *", never},
+		{"0 0 31 4,6,9,11 *", never},
+		{"0 0 31W 4 *", never},
+		{"0 0 1 * MON#2", never},
+		{"CRON_TZ=Europe/Berlin 0 0 30 2 *", never},
+		{"0 0 29 2 * 2027", never},
+		{"H 0 30 2 *", never},
+		{"0 0 H(30-31) 2 *", never + anyKey},
+		{"0 0 H(29-31) 1 H(1-3) 2028", never + anyKey},
+		{"0 0 29 2 *", ""},
+		{"0 0 29 2 * 2028", ""},
+		{"0 0 H(29-31) 2 *", ""},
+		{"0 0 * 2 MON#5", ""},
+		{"0 0 1 1 * 2020", ""},
+		{"@daily", ""},
+		{"@every 1h", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.spec, func(t *testing.T) {
+			r := p.AnalyzeSpec(tt.spec)
+			if !r.Valid {
+				t.Fatalf("invalid: %v", r.Error)
+			}
+			got := slices.ContainsFunc(r.Warnings, func(w string) bool { return strings.HasPrefix(w, "never runs") })
+			if got != (tt.want != "") || got && !slices.Contains(r.Warnings, tt.want) || got != (r.Description == neverRuns) {
+				t.Errorf("description %q, warnings %q; want %q", r.Description, r.Warnings, tt.want)
+			}
+		})
+	}
+}

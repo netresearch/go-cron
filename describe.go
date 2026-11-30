@@ -129,6 +129,10 @@ func (p Parser) withPlaceholderKey(spec string) Parser {
 	return p
 }
 
+// neverRuns is the description of a spec whose days the calendar never has
+// (G11).
+const neverRuns = "never runs"
+
 // fieldsOf splits spec as specFields does, without loading its zone.
 func (p Parser) fieldsOf(spec string) (descriptor string, fields []string, yearField string, err error) {
 	_, rest, err := splitTimezone(spec)
@@ -180,7 +184,7 @@ func (p Parser) describe(spec string, sched *time.Location) (desc, note string, 
 		return p.describeLiteral(spec, fields, yearField, zone), znote, nil
 	}
 	if p.dayMissing(sch, fields) {
-		return "never runs", "", nil
+		return neverRuns, "", nil
 	}
 	h := [3]hashField{splitHash(fields[0], seconds), splitHash(fields[1], minutes), splitHash(fields[2], hours)}
 	hd, dates, ok := p.splitDates(fields)
