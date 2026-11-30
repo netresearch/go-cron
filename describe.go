@@ -167,8 +167,10 @@ func (p Parser) describe(spec string, sched *time.Location) (desc, note string, 
 	if err != nil {
 		return "", "", err
 	}
-	// The spec parsed, so it splits.
-	descriptor, fields, yearField, _ := p.fieldsOf(spec)
+	descriptor, fields, yearField, err := p.fieldsOf(spec)
+	if err != nil {
+		return "", "", err
+	}
 	fields, text := p.expandDescriptor(descriptor, fields)
 	if text != "" {
 		return text, "", nil
@@ -338,15 +340,25 @@ func calendarYears(written map[int]struct{}) []int {
 		}
 	}
 	var years []int
-	seen := map[[2]int]bool{}
+	seen := map[int]bool{}
 	for y := range written {
-		kind := [2]int{int(time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC).Weekday()), time.Date(y, time.March, 0, 0, 0, 0, 0, time.UTC).Day()}
-		if !seen[kind] {
+		if kind := yearKind(y); !seen[kind] {
 			seen[kind] = true
 			years = append(years, y)
 		}
 	}
 	return years
+}
+
+// yearKind returns which of the 14 calendars year y follows: the day of the
+// week of January 1, plus 7 in a leap year. Years of one kind put the same
+// dates on the same days of the week.
+func yearKind(y int) int {
+	k := int(time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC).Weekday())
+	if daysIn(y, time.February) == 29 {
+		k += 7
+	}
+	return k
 }
 
 // strictDaysError returns the parser's error when strict was dropped for the
@@ -766,7 +778,7 @@ func allDescribable(fields []string) bool {
 var literalNames = []string{seconds.name, minutes.name, hours.name, dom.name, months.name, dow.name}
 
 // describeLiteral names each field spec wrote, as written. fields and
-// yearField are spec's fields from specFields, which fill in the fields
+// yearField are spec's fields from fieldsOf, which fill in the fields
 // spec left out. zone, the clause of a written zone, follows as one more
 // item (Z7).
 func (p Parser) describeLiteral(spec string, fields []string, yearField, zone string) string {

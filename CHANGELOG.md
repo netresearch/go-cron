@@ -33,14 +33,15 @@ Originally based on [robfig/cron](https://github.com/robfig/cron).
 - `Parser.AnalyzeSpec` analyzes a spec with the parser's own settings and
   takes `WithSchedulerLocation` (#205)
 - `AnalyzeSpec` warns when a spec never runs (`0 0 30 2 *`), when it has no
-  run ahead because its years have passed or its next run lies beyond the
-  years `Next` searches, and when an hour range wraps past midnight on a
-  restricted day, where it names two schedules for the night into the next
-  day when they are exact (#205)
+  run left or its next run lies after the years `Next` searches, and when an
+  hour range wraps past midnight on a day that is not every day, where it
+  names two schedules for the night into the next day when they are exact
+  (#205)
 
 ### Changed
-- `DescribeSpec` and `AnalyzeSpec` load a written zone once per call, not
-  three and five times: describing a zoned spec takes about 60% less time
+- Describing a spec with a written zone loads the zone once, not three times,
+  and `AnalyzeSpec` loads it twice, not five times: both take about 60% less
+  time for such a spec
 
 ### Fixed
 - `AnalyzeSpec` splits the year off `Fields` as the parser does. With `Year`,

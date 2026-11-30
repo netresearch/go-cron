@@ -6,7 +6,6 @@ package cron
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -203,7 +202,6 @@ func (p Parser) AnalyzeSpec(spec string, opts ...DescribeOption) SpecAnalysis {
 
 	// Extract location and analyze the spec
 	result.analyzeSpec(spec, p)
-	result.checkWrappedHours(spec, p)
 
 	// Check for DOM/DOW AND logic warning
 	result.checkDomDowWarning()
@@ -213,6 +211,7 @@ func (p Parser) AnalyzeSpec(spec string, opts ...DescribeOption) SpecAnalysis {
 	now := time.Now()
 	result.NextRun = schedule.Next(now)
 	result.checkNoRunAhead(now)
+	result.checkWrappedHours(spec, p)
 
 	return result
 }
@@ -256,6 +255,9 @@ func (r *SpecAnalysis) checkDomDowWarning() {
 	}
 }
 
+// neverRunsWarning is the warning for a spec whose days the calendar never has.
+const neverRunsWarning = "never runs - no calendar date matches the day-of-month, day-of-week, month and year fields together"
+
 // checkNeverRuns warns about a spec whose days the calendar never has, as its
 // description says (G11 in docs/DESCRIBE.md). That is decided from the parsed
 // fields, not from a zero NextRun, which a year in the past also gives.
@@ -263,27 +265,65 @@ func (r *SpecAnalysis) checkNeverRuns() {
 	if r.Description != neverRuns {
 		return
 	}
-	w := "never runs - no calendar date matches the day-of-month, day-of-week, month and year fields together"
+	w := neverRunsWarning
 	if containsHashExpr([]string{r.Fields["day_of_month"], r.Fields[unitMonth], r.Fields["day_of_week"]}) {
 		w += ", for any hash key"
 	}
 	r.Warnings = append(r.Warnings, w)
 }
 
-// checkNoRunAhead warns about a spec that runs on some date but has no run
-// within the years Next searches after now: its last run has passed, or its
-// next run lies past the search limit (WithMaxSearchYears).
+// checkNoRunAhead warns about a spec with no run within the years Next
+// searches after now, when its description is not "never runs". The values
+// the hash key picks can still miss every date ("0 0 H(29-31) 2 *" with a key
+// that picks the 30th). Otherwise the dates past the search decide: the year
+// of the next run, or none.
 func (r *SpecAnalysis) checkNoRunAhead(now time.Time) {
 	s, ok := r.Schedule.(*SpecSchedule)
 	if !ok || !r.NextRun.IsZero() || r.Description == neverRuns {
 		return
 	}
-	span := s.searchSpan()
-	if len(s.Year) > 0 && slices.Max(slices.Collect(maps.Keys(s.Year))) <= now.In(s.Location).Year()+span {
-		r.Warnings = append(r.Warnings, "no run left - every date it matches is in the past")
+	if !dayInYears(s, calendarYears(s.Year)) {
+		r.Warnings = append(r.Warnings, neverRunsWarning+", for this hash key")
 		return
 	}
-	r.Warnings = append(r.Warnings, fmt.Sprintf("no run within the next %d years, the limit Next searches - the next run is later; raise the limit with WithMaxSearchYears", span))
+	span := s.searchSpan()
+	if y, ok := firstYearAfter(s, now.In(s.Location).Year()+span); ok {
+		unit := "years"
+		if span == 1 {
+			unit = "year"
+		}
+		r.Warnings = append(r.Warnings, fmt.Sprintf("the next run is in %d, after the %d %s Next searches; raise the limit with WithMaxSearchYears", y, span, unit))
+		return
+	}
+	r.Warnings = append(r.Warnings, "no run left - it matches no time from now on")
+}
+
+// firstYearAfter returns the first year after last in which s matches a day:
+// among the written years, or among the next 28 years when none is written,
+// which hold every kind of year (calendarYears).
+func firstYearAfter(s *SpecSchedule, last int) (int, bool) {
+	var years []int
+	if s.Year == nil {
+		for y := last + 1; y <= last+28; y++ {
+			years = append(years, y)
+		}
+	}
+	for y := range s.Year {
+		if y > last {
+			years = append(years, y)
+		}
+	}
+	slices.Sort(years)
+	seen := map[int]bool{}
+	for _, y := range years {
+		if k := yearKind(y); !seen[k] {
+			seen[k] = true
+			if dayInYears(s, []int{y}) {
+				return y, true
+			}
+		}
+	}
+	return 0, false
 }
 
 // analyzeSpec extracts metadata from the spec string.
@@ -427,6 +467,13 @@ func (e *ValidationError) Error() string {
 	return e.Message
 }
 
+// Every day of the month, every day of the week and every month, as bits.
+const (
+	allDom    = 1<<32 - 2
+	allDow    = 1<<7 - 1
+	allMonths = 1<<13 - 2
+)
+
 // checkWrappedHours warns about an hour range that wraps past midnight in a
 // spec that restricts the day. The day applies to each run, so the runs after
 // midnight fall on the day the spec names, not the day after: "0 22-2/2 * * 5"
@@ -434,50 +481,51 @@ func (e *ValidationError) Error() string {
 // into the next day exactly, the warning names them.
 func (r *SpecAnalysis) checkWrappedHours(spec string, p Parser) {
 	s, ok := r.Schedule.(*SpecSchedule)
-	if !ok || s.Dom&starBit != 0 && s.Dow&starBit != 0 {
+	if !ok {
 		return
 	}
-	item, end, ok := wrappedHourItem(r.Fields[unitHour])
-	morning := s.Hour & (1<<(end+1) - 1)
-	if !ok || morning == 0 {
+	everyDom := s.Dom&allDom == allDom
+	items, morning := p.wrappedMorning(r.Fields[unitHour])
+	if morning == 0 || everyDom && NormalizeDOW(s.Dow)&allDow == allDow {
 		return
 	}
 	day, next, night := "the days it names", "the day after", "each night into the next day"
-	if v, ok := dowValue(r.Fields["day_of_week"]); ok && s.Dom&starBit != 0 {
+	if v, ok := dowValue(r.Fields["day_of_week"]); ok && everyDom {
 		day, next = time.Weekday(v%7).String(), time.Weekday((v+1)%7).String()
 		night = day + " night into " + next
 	}
-	w := fmt.Sprintf("hours %s wrap past midnight, but the day applies to each run: %s on %s, not %s", item, hourRuns(morning), day, next)
+	w := fmt.Sprintf("hours %s wrap past midnight, but the day applies to each run: %s on %s, not %s", strings.Join(items, " and "), hourRuns(morning), day, next)
 	if evening, after, ok := wrapAdvice(spec, p, s, morning); ok {
 		w += fmt.Sprintf(". For %s, use two schedules: %q and %q", night, evening, after)
 	}
 	r.Warnings = append(r.Warnings, w)
 }
 
-// wrappedHourItem returns the first item of an hour field whose range wraps
-// past midnight ("22-2", "22-2/2", "H(22-2)") and the range's last hour.
-func wrappedHourItem(field string) (item string, end uint, ok bool) {
+// wrappedMorning returns the items of an hour field whose range wraps past
+// midnight ("22-2", "22-2/2", "H(22-2)") and the hours after midnight that
+// they select.
+func (p Parser) wrappedMorning(field string) (items []string, morning uint64) {
 	for item := range strings.SplitSeq(field, ",") {
 		rng, _, _ := strings.Cut(item, "/")
 		lo, hi, found := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(rng, "H("), ")"), "-")
 		a, errA := strconv.ParseUint(lo, 10, 8)
 		b, errB := strconv.ParseUint(hi, 10, 8)
-		if found && errA == nil && errB == nil && a > b {
-			return item, uint(b), true
+		if !found || errA != nil || errB != nil || a <= b {
+			continue
 		}
+		// The field parsed, so the item does.
+		bits, _ := getRangeWithHash(item, p.fieldBounds(hours), p.hashKey, p.options&Hash != 0)
+		items, morning = append(items, item), morning|bits&(1<<(b+1)-1)
 	}
-	return "", 0, false
+	return items, morning
 }
 
-// wrapAdvice returns two schedules for spec: its hours before midnight on its
-// days, and its morning hours on the day after. ok is false unless that is
-// exact: one hour item without H, the day of the week written as days and
-// ranges, and the day of the month, month and year unrestricted, so that no
-// month or year boundary drops a morning run.
+// wrapAdvice returns two schedules for spec: its other hours on its days, and
+// its morning hours on the day after. ok is false unless that is exact: one
+// hour item without H, a day of the week without H, L or #, and every day of
+// the month, every month and every year, so that no month or year boundary
+// drops a morning run.
 func wrapAdvice(spec string, p Parser, s *SpecSchedule, morning uint64) (evening, after string, ok bool) {
-	if s.Dom&starBit == 0 || s.Month&starBit == 0 || len(s.Year) > 0 || s.Hour&^morning == 0 {
-		return "", "", false
-	}
 	tz, rest, _ := splitTimezone(spec)
 	fields, year, _ := p.handleYearExtraction(strings.Fields(rest))
 	at := map[ParseOption]int{}
@@ -489,15 +537,15 @@ func wrapAdvice(spec string, p Parser, s *SpecSchedule, morning uint64) (evening
 	}
 	hour, okHour := at[Hour]
 	day, okDay := at[Dow]
-	if !okHour || !okDay || strings.ContainsAny(fields[hour], ",H") {
+	if !okHour || !okDay || strings.ContainsAny(fields[hour], ",H") || strings.Contains(fields[day], "H") ||
+		s.Dom&allDom != allDom || s.Month&allMonths != allMonths || len(s.Year) > 0 ||
+		len(s.DowConstraints) > 0 || s.Hour&^morning == 0 {
 		return "", "", false
 	}
-	shifted, ok := shiftDow(fields[day])
-	if !ok {
-		return "", "", false
-	}
+	dows := NormalizeDOW(s.Dow) & allDow
 	a, b := slices.Clone(fields), slices.Clone(fields)
-	a[hour], b[hour], b[day] = hourField(s.Hour&^morning), hourField(morning), shifted
+	a[hour], b[hour] = bitsField(s.Hour&^morning, 23), bitsField(morning, 23)
+	b[day] = bitsField((dows<<1|dows>>6)&allDow, 6)
 	prefix, suffix := "", ""
 	if tz != "" {
 		prefix = spec[:strings.Index(spec, " ")+1]
@@ -508,24 +556,29 @@ func wrapAdvice(spec string, p Parser, s *SpecSchedule, morning uint64) (evening
 	return prefix + strings.Join(a, " ") + suffix, prefix + strings.Join(b, " ") + suffix, true
 }
 
-// shiftDow moves each day of a day-of-week field written as days and ranges
-// to the day after, in numbers: "FRI" is "6", "MON-FRI" is "2-6", "6" is "0".
-func shiftDow(field string) (string, bool) {
-	var out []string
-	for item := range strings.SplitSeq(field, ",") {
-		lo, hi, isRange := strings.Cut(item, "-")
-		a, okA := dowValue(lo)
-		b, okB := dowValue(hi)
-		switch {
-		case !okA || isRange && !okB:
-			return "", false
-		case isRange:
-			out = append(out, fmt.Sprintf("%d-%d", (a+1)%7, (b+1)%7))
-		default:
-			out = append(out, strconv.FormatUint(uint64((a+1)%7), 10))
+// bitsField writes the values 0 to last set in bits as a field, with three or
+// more in a row as a range: "0,2", "22,23", "0-2", "2-6".
+func bitsField(bits uint64, last int) string {
+	var items []string
+	for v := 0; v <= last; v++ {
+		if bits&(1<<v) == 0 {
+			continue
 		}
+		end := v
+		for end < last && bits&(1<<(end+1)) != 0 {
+			end++
+		}
+		switch {
+		case end-v >= 2:
+			items = append(items, fmt.Sprintf("%d-%d", v, end))
+		case end > v:
+			items = append(items, strconv.Itoa(v), strconv.Itoa(end))
+		default:
+			items = append(items, strconv.Itoa(v))
+		}
+		v = end
 	}
-	return strings.Join(out, ","), true
+	return strings.Join(items, ",")
 }
 
 // dowValue reads one day of the week, by name or number (0 to 7).
@@ -546,11 +599,6 @@ func hourValues(bits uint64) []string {
 		}
 	}
 	return hours
-}
-
-// hourField writes the hours set in bits as an hour field: "0,2", "22,23".
-func hourField(bits uint64) string {
-	return strings.Join(hourValues(bits), ",")
 }
 
 // hourRuns names the hours set in bits for a warning: "hour 2 runs", "hours 0
