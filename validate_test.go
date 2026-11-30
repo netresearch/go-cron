@@ -1404,3 +1404,91 @@ func TestAnalyzeSpecNoRunAhead(t *testing.T) {
 		})
 	}
 }
+
+// TestAnalyzeSpecWrappedHours checks the warning for an hour range that wraps
+// past midnight on a restricted day, and that its two schedules run the
+// spec's evening runs on its days and its morning runs on the day after.
+func TestAnalyzeSpecWrappedHours(t *testing.T) {
+	const fri = "hours %s wrap past midnight, but the day applies to each run: %s on Friday, not Saturday"
+	const days = "hours %s wrap past midnight, but the day applies to each run: %s on the days it names, not the day after"
+	p := NewParser(SecondOptional | Minute | Hour | Dom | Month | Dow | YearOptional | Descriptor | Hash | DowNth).WithHashKey("job")
+	tests := []struct {
+		spec string
+		want string // "" for no warning
+	}{
+		{"0 22-2/2 * * 5", fmt.Sprintf(fri, "22-2/2", "hours 0 and 2 run") + `. For Friday night into Saturday, use two schedules: "0 22 * * 5" and "0 0,2 * * 6"`},
+		{"30 22-2 * * FRI", fmt.Sprintf(fri, "22-2", "hours 0, 1, and 2 run") + `. For Friday night into Saturday, use two schedules: "30 22,23 * * FRI" and "30 0,1,2 * * 6"`},
+		{"0 23-0 * * 6", "hours 23-0 wrap past midnight, but the day applies to each run: hour 0 runs on Saturday, not Sunday" + `. For Saturday night into Sunday, use two schedules: "0 23 * * 6" and "0 0 * * 0"`},
+		{"15 0 22-1 * * MON-FRI", fmt.Sprintf(days, "22-1", "hours 0 and 1 run") + `. For each night into the next day, use two schedules: "15 0 22,23 * * MON-FRI" and "15 0 0,1 * * 2-6"`},
+		{"0 20-4/4 * * 5,SAT-SUN", fmt.Sprintf(days, "20-4/4", "hours 0 and 4 run") + `. For each night into the next day, use two schedules: "0 20 * * 5,SAT-SUN" and "0 0,4 * * 6,0-1"`},
+		{"CRON_TZ=Europe/Berlin 0 22-2/2 * * 5", fmt.Sprintf(fri, "22-2/2", "hours 0 and 2 run") + `. For Friday night into Saturday, use two schedules: "CRON_TZ=Europe/Berlin 0 22 * * 5" and "CRON_TZ=Europe/Berlin 0 0,2 * * 6"`},
+		{"0 22-2 13 * *", fmt.Sprintf(days, "22-2", "hours 0, 1, and 2 run")},
+		{"0 22-2 13 * 5", fmt.Sprintf(days, "22-2", "hours 0, 1, and 2 run")},
+		{"0 22-2 * 12 5", fmt.Sprintf(fri, "22-2", "hours 0, 1, and 2 run")},
+		{"0 22-2 * * 5 2027", fmt.Sprintf(fri, "22-2", "hours 0, 1, and 2 run")},
+		{"0 8,22-2 * * 5", fmt.Sprintf(fri, "22-2", "hours 0, 1, and 2 run")},
+		{"0 22-2 * * FRI#2", fmt.Sprintf(days, "22-2", "hours 0, 1, and 2 run")},
+		{"0 22-2 * * *", ""},
+		{"0 9-17 * * 1-5", ""},
+		{"0 22-23 * * 5", ""},
+		{"0 20-0/3 * * 5", ""}, // 20 and 23: nothing after midnight
+		{"@daily", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.spec, func(t *testing.T) {
+			r := p.AnalyzeSpec(tt.spec)
+			if !r.Valid {
+				t.Fatalf("invalid: %v", r.Error)
+			}
+			got := slices.DeleteFunc(slices.Clone(r.Warnings), func(w string) bool { return !strings.HasPrefix(w, "hours ") })
+			var want []string
+			if tt.want != "" {
+				want = []string{tt.want}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("warnings %q\nwant %q", got, want)
+			}
+			if _, advice, ok := strings.Cut(tt.want, "use two schedules: "); ok {
+				checkWrapAdvice(t, p, tt.spec, advice)
+			}
+		})
+	}
+}
+
+// checkWrapAdvice checks over 8 weeks that the two schedules in advice
+// ("\"a\" and \"b\"") run spec's runs, with each run after midnight moved to
+// the next day in spec's zone.
+func checkWrapAdvice(t *testing.T, p Parser, spec, advice string) {
+	t.Helper()
+	from := time.Date(2026, time.March, 2, 0, 0, 0, 0, time.UTC)
+	to := from.AddDate(0, 0, 56)
+	runs := func(spec string, shift bool) []time.Time {
+		sch, err := p.Parse(spec)
+		if err != nil {
+			t.Fatalf("parse %q: %v", spec, err)
+		}
+		loc := sch.(*SpecSchedule).Location
+		if loc == time.Local {
+			loc = time.UTC
+		}
+		var out []time.Time
+		for next := sch.Next(from); next.Before(to); next = sch.Next(next) {
+			run := next.In(loc)
+			if shift && run.Hour() < 12 {
+				run = run.AddDate(0, 0, 1)
+			}
+			// Both sides keep the runs a day inside the window.
+			if run.After(from.AddDate(0, 0, 1)) && run.Before(to.AddDate(0, 0, -1)) {
+				out = append(out, run.UTC())
+			}
+		}
+		slices.SortFunc(out, time.Time.Compare)
+		return out
+	}
+	a, b, _ := strings.Cut(strings.Trim(advice, `"`), `" and "`)
+	got := append(runs(a, false), runs(b, false)...)
+	slices.SortFunc(got, time.Time.Compare)
+	if want := runs(spec, true); !slices.EqualFunc(got, want, time.Time.Equal) {
+		t.Errorf("advice %s runs %v\nwant %v", advice, got, want)
+	}
+}
