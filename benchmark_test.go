@@ -50,6 +50,34 @@ func BenchmarkParseWithTimezone(b *testing.B) {
 	}
 }
 
+// BenchmarkDescribeSpec benchmarks describing a spec with and without a
+// written zone.
+func BenchmarkDescribeSpec(b *testing.B) {
+	for _, spec := range []string{"30 2 * * *", "CRON_TZ=America/New_York 30 2 * * *"} {
+		b.Run(spec, func(b *testing.B) {
+			for b.Loop() {
+				if _, err := DescribeSpec(spec); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkAnalyzeSpec benchmarks analyzing a spec with and without a written
+// zone.
+func BenchmarkAnalyzeSpec(b *testing.B) {
+	for _, spec := range []string{"30 2 * * *", "CRON_TZ=America/New_York 30 2 * * *"} {
+		b.Run(spec, func(b *testing.B) {
+			for b.Loop() {
+				if r := AnalyzeSpec(spec); !r.Valid {
+					b.Fatal(r.Error)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkParseDescriptor benchmarks parsing descriptor expressions.
 func BenchmarkParseDescriptor(b *testing.B) {
 	specs := []string{
