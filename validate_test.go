@@ -1341,7 +1341,7 @@ func TestAnalyzeSpecNeverRuns(t *testing.T) {
 			if !r.Valid {
 				t.Fatalf("invalid: %v", r.Error)
 			}
-			got := slices.ContainsFunc(r.Warnings, func(w string) bool { return strings.HasPrefix(w, "never runs") })
+			got := slices.ContainsFunc(r.Warnings, func(w string) bool { return w == never || w == never+anyKey })
 			if got != (tt.want != "") || got && !slices.Contains(r.Warnings, tt.want) || got != (r.Description == neverRuns) {
 				t.Errorf("description %q, warnings %q; want %q", r.Description, r.Warnings, tt.want)
 			}
@@ -1352,40 +1352,47 @@ func TestAnalyzeSpecNeverRuns(t *testing.T) {
 // TestAnalyzeSpecNoRunAhead checks the warning for a spec with no run within
 // the years Next searches, at a fixed time.
 func TestAnalyzeSpecNoRunAhead(t *testing.T) {
-	const left = "no run left - every date it matches is in the past"
-	limit := func(n int) string {
-		return fmt.Sprintf("no run within the next %d years, the limit Next searches - the next run is later; raise the limit with WithMaxSearchYears", n)
+	const left = "no run left - it matches no time from now on"
+	const keyNever = "never runs - no calendar date matches the day-of-month, day-of-week, month and year fields together, for this hash key"
+	later := func(year, n int, unit string) string {
+		return fmt.Sprintf("the next run is in %d, after the %d %s Next searches; raise the limit with WithMaxSearchYears", year, n, unit)
 	}
 	now := time.Date(2026, time.November, 30, 12, 0, 0, 0, time.UTC)
-	p := NewParser(Minute | Hour | Dom | Month | Dow | YearOptional | Descriptor | DowNth)
+	p := NewParser(Minute | Hour | Dom | Month | Dow | YearOptional | Descriptor | DowNth | Hash).WithHashKey("job")
 	if r := p.AnalyzeSpec("0 0 1 1 * 2020"); !slices.Contains(r.Warnings, left) {
 		t.Errorf("AnalyzeSpec warnings %q, want %q", r.Warnings, left)
 	}
 	tests := []struct {
-		spec  string
-		years int // WithMaxSearchYears, 0 for the default
-		want  string
+		spec    string
+		years   int // WithMaxSearchYears, 0 for the default
+		options ParseOption
+		want    string
 	}{
 		{spec: "0 0 1 1 * 2020", want: left},
 		{spec: "0 0 1 1 * 2020-2026", want: left},
+		{spec: "0 0 29 2 * 2024,2033", want: left}, // 2033 has no February 29
 		{spec: "0 0 1 12 * 2026", want: ""},
 		{spec: "0 0 1 1 * 2031", want: ""},
-		{spec: "0 0 1 1 * 2020,2032", want: limit(5)},
-		{spec: "0 0 1 1 * 2040", want: limit(5)},
+		{spec: "0 0 1 1 * 2020,2032", want: later(2032, 5, "years")},
+		{spec: "0 0 1 1 * 2040", want: later(2040, 5, "years")},
 		{spec: "0 0 1 1 * 2040", years: 20, want: ""},
-		{spec: "0 0 1 1 * 2040", years: 10, want: limit(10)},
-		{spec: "0 0 * 2 MON#5", want: limit(5)},
+		{spec: "0 0 1 1 * 2040", years: 10, want: later(2040, 10, "years")},
+		{spec: "0 0 29 2 *", years: 1, want: later(2028, 1, "year")},
+		{spec: "0 0 * 2 MON#5", want: later(2044, 5, "years")},
 		{spec: "0 0 * 2 MON#5", years: 20, want: ""},
 		{spec: "CRON_TZ=Asia/Tokyo 0 0 1 1 * 2026", want: left},
-		{spec: "0 0 30 2 *", want: ""},
+		{spec: "CRON_TZ=America/New_York 30 2 9 3 * 2031", options: DSTSkip, want: left}, // 2:30 is skipped that day
+		{spec: "0 0 H(29-31) 2 *", want: keyNever},                                       // the key picks a day after the 29th
+		{spec: "0 0 30 2 *", want: ""},                                                   // never runs: that warning only
 		{spec: "0 0 * * *", want: ""},
 		{spec: "@every 1h", want: ""},
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("%s/%d", tt.spec, tt.years), func(t *testing.T) {
 			q := p
+			q.options |= tt.options
 			if tt.years > 0 {
-				q = p.WithMaxSearchYears(tt.years)
+				q = q.WithMaxSearchYears(tt.years)
 			}
 			r := q.AnalyzeSpec(tt.spec)
 			if !r.Valid {
@@ -1417,10 +1424,10 @@ func TestAnalyzeSpecWrappedHours(t *testing.T) {
 		want string // "" for no warning
 	}{
 		{"0 22-2/2 * * 5", fmt.Sprintf(fri, "22-2/2", "hours 0 and 2 run") + `. For Friday night into Saturday, use two schedules: "0 22 * * 5" and "0 0,2 * * 6"`},
-		{"30 22-2 * * FRI", fmt.Sprintf(fri, "22-2", "hours 0, 1, and 2 run") + `. For Friday night into Saturday, use two schedules: "30 22,23 * * FRI" and "30 0,1,2 * * 6"`},
+		{"30 22-2 * * FRI", fmt.Sprintf(fri, "22-2", "hours 0, 1, and 2 run") + `. For Friday night into Saturday, use two schedules: "30 22,23 * * FRI" and "30 0-2 * * 6"`},
 		{"0 23-0 * * 6", "hours 23-0 wrap past midnight, but the day applies to each run: hour 0 runs on Saturday, not Sunday" + `. For Saturday night into Sunday, use two schedules: "0 23 * * 6" and "0 0 * * 0"`},
 		{"15 0 22-1 * * MON-FRI", fmt.Sprintf(days, "22-1", "hours 0 and 1 run") + `. For each night into the next day, use two schedules: "15 0 22,23 * * MON-FRI" and "15 0 0,1 * * 2-6"`},
-		{"0 20-4/4 * * 5,SAT-SUN", fmt.Sprintf(days, "20-4/4", "hours 0 and 4 run") + `. For each night into the next day, use two schedules: "0 20 * * 5,SAT-SUN" and "0 0,4 * * 6,0-1"`},
+		{"0 20-4/4 * * 5,SAT-SUN", fmt.Sprintf(days, "20-4/4", "hours 0 and 4 run") + `. For each night into the next day, use two schedules: "0 20 * * 5,SAT-SUN" and "0 0,4 * * 0,1,6"`},
 		{"CRON_TZ=Europe/Berlin 0 22-2/2 * * 5", fmt.Sprintf(fri, "22-2/2", "hours 0 and 2 run") + `. For Friday night into Saturday, use two schedules: "CRON_TZ=Europe/Berlin 0 22 * * 5" and "CRON_TZ=Europe/Berlin 0 0,2 * * 6"`},
 		{"0 22-2 13 * *", fmt.Sprintf(days, "22-2", "hours 0, 1, and 2 run")},
 		{"0 22-2 13 * 5", fmt.Sprintf(days, "22-2", "hours 0, 1, and 2 run")},
@@ -1428,7 +1435,13 @@ func TestAnalyzeSpecWrappedHours(t *testing.T) {
 		{"0 22-2 * * 5 2027", fmt.Sprintf(fri, "22-2", "hours 0, 1, and 2 run")},
 		{"0 8,22-2 * * 5", fmt.Sprintf(fri, "22-2", "hours 0, 1, and 2 run")},
 		{"0 22-2 * * FRI#2", fmt.Sprintf(days, "22-2", "hours 0, 1, and 2 run")},
+		{"0 22-1,20-3 * * 5", fmt.Sprintf(fri, "22-1 and 20-3", "hours 0, 1, 2, and 3 run")},
+		{"0 0,22-2/3 * * 5", fmt.Sprintf(fri, "22-2/3", "hour 1 runs")}, // hour 0 is its own item
+		{"0 22-2 * * SUN-SAT/2", fmt.Sprintf(days, "22-2", "hours 0, 1, and 2 run") + `. For each night into the next day, use two schedules: "0 22,23 * * SUN-SAT/2" and "0 0-2 * * 0,1,3,5"`},
 		{"0 22-2 * * *", ""},
+		{"0 22-2 * * 0-7", ""},
+		{"0 22-2 * * 1-7", ""},
+		{"0 22-2 1-31 * *", ""},
 		{"0 9-17 * * 1-5", ""},
 		{"0 22-23 * * 5", ""},
 		{"0 20-0/3 * * 5", ""}, // 20 and 23: nothing after midnight
@@ -1490,5 +1503,15 @@ func checkWrapAdvice(t *testing.T, p Parser, spec, advice string) {
 	slices.SortFunc(got, time.Time.Compare)
 	if want := runs(spec, true); !slices.EqualFunc(got, want, time.Time.Equal) {
 		t.Errorf("advice %s runs %v\nwant %v", advice, got, want)
+	}
+}
+
+// TestAnalyzeSpecWrappedHoursSteppedStar checks that a stepped star in the day
+// of the month, which StepWildcard counts as unrestricted for DowOrDom but
+// which still selects odd days only, gets no two-schedule advice.
+func TestAnalyzeSpecWrappedHoursSteppedStar(t *testing.T) {
+	r := NewParser(Minute | Hour | Dom | Month | Dow | DowOrDom | StepWildcard).AnalyzeSpec("0 22-2 */2 * FRI")
+	if len(r.Warnings) != 1 || strings.Contains(r.Warnings[0], "two schedules") || !strings.HasPrefix(r.Warnings[0], "hours 22-2 wrap") {
+		t.Errorf("warnings %q, want the wrapped-hours warning without advice", r.Warnings)
 	}
 }
