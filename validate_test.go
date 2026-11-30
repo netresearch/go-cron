@@ -4,6 +4,7 @@
 package cron
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -1343,6 +1344,62 @@ func TestAnalyzeSpecNeverRuns(t *testing.T) {
 			got := slices.ContainsFunc(r.Warnings, func(w string) bool { return strings.HasPrefix(w, "never runs") })
 			if got != (tt.want != "") || got && !slices.Contains(r.Warnings, tt.want) || got != (r.Description == neverRuns) {
 				t.Errorf("description %q, warnings %q; want %q", r.Description, r.Warnings, tt.want)
+			}
+		})
+	}
+}
+
+// TestAnalyzeSpecNoRunAhead checks the warning for a spec with no run within
+// the years Next searches, at a fixed time.
+func TestAnalyzeSpecNoRunAhead(t *testing.T) {
+	const left = "no run left - every date it matches is in the past"
+	limit := func(n int) string {
+		return fmt.Sprintf("no run within the next %d years, the limit Next searches - the next run is later; raise the limit with WithMaxSearchYears", n)
+	}
+	now := time.Date(2026, time.November, 30, 12, 0, 0, 0, time.UTC)
+	p := NewParser(Minute | Hour | Dom | Month | Dow | YearOptional | Descriptor | DowNth)
+	if r := p.AnalyzeSpec("0 0 1 1 * 2020"); !slices.Contains(r.Warnings, left) {
+		t.Errorf("AnalyzeSpec warnings %q, want %q", r.Warnings, left)
+	}
+	tests := []struct {
+		spec  string
+		years int // WithMaxSearchYears, 0 for the default
+		want  string
+	}{
+		{spec: "0 0 1 1 * 2020", want: left},
+		{spec: "0 0 1 1 * 2020-2026", want: left},
+		{spec: "0 0 1 12 * 2026", want: ""},
+		{spec: "0 0 1 1 * 2031", want: ""},
+		{spec: "0 0 1 1 * 2020,2032", want: limit(5)},
+		{spec: "0 0 1 1 * 2040", want: limit(5)},
+		{spec: "0 0 1 1 * 2040", years: 20, want: ""},
+		{spec: "0 0 1 1 * 2040", years: 10, want: limit(10)},
+		{spec: "0 0 * 2 MON#5", want: limit(5)},
+		{spec: "0 0 * 2 MON#5", years: 20, want: ""},
+		{spec: "CRON_TZ=Asia/Tokyo 0 0 1 1 * 2026", want: left},
+		{spec: "0 0 30 2 *", want: ""},
+		{spec: "0 0 * * *", want: ""},
+		{spec: "@every 1h", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%s/%d", tt.spec, tt.years), func(t *testing.T) {
+			q := p
+			if tt.years > 0 {
+				q = p.WithMaxSearchYears(tt.years)
+			}
+			r := q.AnalyzeSpec(tt.spec)
+			if !r.Valid {
+				t.Fatalf("invalid: %v", r.Error)
+			}
+			r.Warnings = nil
+			r.NextRun = r.Schedule.Next(now)
+			r.checkNoRunAhead(now)
+			var want []string
+			if tt.want != "" {
+				want = []string{tt.want}
+			}
+			if !slices.Equal(r.Warnings, want) {
+				t.Errorf("warnings %q, want %q (next run %v)", r.Warnings, want, r.NextRun)
 			}
 		})
 	}

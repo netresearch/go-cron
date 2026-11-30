@@ -5,6 +5,9 @@ package cron
 
 import (
 	"errors"
+	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -204,7 +207,9 @@ func (p Parser) AnalyzeSpec(spec string, opts ...DescribeOption) SpecAnalysis {
 	result.checkNeverRuns()
 
 	// Calculate next run time
-	result.NextRun = schedule.Next(time.Now())
+	now := time.Now()
+	result.NextRun = schedule.Next(now)
+	result.checkNoRunAhead(now)
 
 	return result
 }
@@ -260,6 +265,22 @@ func (r *SpecAnalysis) checkNeverRuns() {
 		w += ", for any hash key"
 	}
 	r.Warnings = append(r.Warnings, w)
+}
+
+// checkNoRunAhead warns about a spec that runs on some date but has no run
+// within the years Next searches after now: its last run has passed, or its
+// next run lies past the search limit (WithMaxSearchYears).
+func (r *SpecAnalysis) checkNoRunAhead(now time.Time) {
+	s, ok := r.Schedule.(*SpecSchedule)
+	if !ok || !r.NextRun.IsZero() || r.Description == neverRuns {
+		return
+	}
+	span := s.searchSpan()
+	if len(s.Year) > 0 && slices.Max(slices.Collect(maps.Keys(s.Year))) <= now.In(s.Location).Year()+span {
+		r.Warnings = append(r.Warnings, "no run left - every date it matches is in the past")
+		return
+	}
+	r.Warnings = append(r.Warnings, fmt.Sprintf("no run within the next %d years, the limit Next searches - the next run is later; raise the limit with WithMaxSearchYears", span))
 }
 
 // analyzeSpec extracts metadata from the spec string.
