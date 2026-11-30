@@ -201,6 +201,7 @@ func (p Parser) AnalyzeSpec(spec string, opts ...DescribeOption) SpecAnalysis {
 
 	// Check for DOM/DOW AND logic warning
 	result.checkDomDowWarning()
+	result.checkNeverRuns()
 
 	// Calculate next run time
 	result.NextRun = schedule.Next(time.Now())
@@ -245,6 +246,20 @@ func (r *SpecAnalysis) checkDomDowWarning() {
 			"both day-of-month and day-of-week are restricted - using AND logic "+
 				"(both must match); use DowOrDom parser option for legacy OR behavior")
 	}
+}
+
+// checkNeverRuns warns about a spec whose days the calendar never has, as its
+// description says (G11 in docs/DESCRIBE.md). That is decided from the parsed
+// fields, not from a zero NextRun, which a year in the past also gives.
+func (r *SpecAnalysis) checkNeverRuns() {
+	if r.Description != neverRuns {
+		return
+	}
+	w := "never runs - no calendar date matches the day-of-month, day-of-week, month and year fields together"
+	if containsHashExpr([]string{r.Fields["day_of_month"], r.Fields[unitMonth], r.Fields["day_of_week"]}) {
+		w += ", for any hash key"
+	}
+	r.Warnings = append(r.Warnings, w)
 }
 
 // analyzeSpec extracts metadata from the spec string.
