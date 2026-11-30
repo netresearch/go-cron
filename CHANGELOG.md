@@ -32,6 +32,15 @@ Originally based on [robfig/cron](https://github.com/robfig/cron).
   shift. Without it the description gives the shift from UTC only (#205)
 - `Parser.AnalyzeSpec` analyzes a spec with the parser's own settings and
   takes `WithSchedulerLocation` (#205)
+- `AnalyzeSpec` warns when a spec never runs (`0 0 30 2 *`), when it has no
+  run ahead because its years have passed or its next run lies beyond the
+  years `Next` searches, and when an hour range wraps past midnight on a
+  restricted day, where it names two schedules for the night into the next
+  day when they are exact (#205)
+
+### Changed
+- `DescribeSpec` and `AnalyzeSpec` load a written zone once per call, not
+  three and five times: describing a zoned spec takes about 60% less time
 
 ### Fixed
 - `AnalyzeSpec` splits the year off `Fields` as the parser does. With `Year`,
