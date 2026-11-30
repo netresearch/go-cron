@@ -401,17 +401,40 @@ const maxYearsPerField = 100000
 // (e.g., TZ="America/New_York" is treated as TZ=America/New_York).
 // Returns the location, remaining spec string, and any error.
 func parseTimezone(spec string) (*time.Location, string, error) {
+	tzName, remaining, err := splitTimezone(spec)
+	if err != nil {
+		return nil, "", err
+	}
+	if tzName == "" {
+		return time.Local, remaining, nil
+	}
+
+	loc, err := time.LoadLocation(tzName)
+	if err != nil {
+		return nil, "", fmt.Errorf("unknown time zone %q: %w", tzName, err)
+	}
+
+	if len(remaining) == 0 {
+		return nil, "", fmt.Errorf("missing fields after timezone %q", tzName)
+	}
+
+	return loc, remaining, nil
+}
+
+// splitTimezone splits a TZ= or CRON_TZ= prefix off spec and checks the zone's
+// name without loading the zone. tzName is "" when spec writes no zone.
+func splitTimezone(spec string) (tzName, remaining string, err error) {
 	if !strings.HasPrefix(spec, "TZ=") && !strings.HasPrefix(spec, "CRON_TZ=") {
-		return time.Local, spec, nil
+		return "", spec, nil
 	}
 
 	i := strings.Index(spec, " ")
 	if i == -1 {
-		return nil, "", fmt.Errorf("missing fields after timezone in spec %q", spec)
+		return "", "", fmt.Errorf("missing fields after timezone in spec %q", spec)
 	}
 
 	eq := strings.Index(spec, "=")
-	tzName := spec[eq+1 : i]
+	tzName = spec[eq+1 : i]
 
 	// Strip matching quotes — shell users habitually write TZ="America/New_York"
 	// or TZ='UTC'. Only matching pairs are stripped; mismatched quotes are left
@@ -424,20 +447,10 @@ func parseTimezone(spec string) (*time.Location, string, error) {
 	}
 
 	if err := validateTimezone(tzName); err != nil {
-		return nil, "", fmt.Errorf("invalid timezone %q: %w", tzName, err)
+		return "", "", fmt.Errorf("invalid timezone %q: %w", tzName, err)
 	}
 
-	loc, err := time.LoadLocation(tzName)
-	if err != nil {
-		return nil, "", fmt.Errorf("unknown time zone %q: %w", tzName, err)
-	}
-
-	remaining := strings.TrimSpace(spec[i:])
-	if len(remaining) == 0 {
-		return nil, "", fmt.Errorf("missing fields after timezone %q", tzName)
-	}
-
-	return loc, remaining, nil
+	return tzName, strings.TrimSpace(spec[i:]), nil
 }
 
 // Parse returns a new crontab schedule representing the given spec.
@@ -610,23 +623,32 @@ func (p Parser) specFields(spec string) (loc *time.Location, descriptor string, 
 	if err != nil {
 		return nil, "", nil, "", err
 	}
+	descriptor, fields, yearField, err = p.splitFields(spec)
+	if err != nil {
+		return nil, "", nil, "", err
+	}
+	return loc, descriptor, fields, yearField, nil
+}
+
+// splitFields splits spec, its zone already stripped, as specFields does.
+func (p Parser) splitFields(spec string) (descriptor string, fields []string, yearField string, err error) {
 	if strings.HasPrefix(spec, "@") {
-		return loc, spec, nil, "", nil
+		return spec, nil, "", nil
 	}
 
 	// Extract year field if Year or YearOptional option is enabled (it's always the last field)
 	fields, yearField, err = p.handleYearExtraction(strings.Fields(spec))
 	if err != nil {
-		return nil, "", nil, "", err
+		return "", nil, "", err
 	}
 
 	// Validate & fill in any omitted or optional fields (excluding Year)
 	// Use options without Year/YearOptional flags for normalizeFields since Year is handled separately
 	fields, err = normalizeFields(fields, p.options&^Year&^YearOptional)
 	if err != nil {
-		return nil, "", nil, "", err
+		return "", nil, "", err
 	}
-	return loc, "", fields, yearField, nil
+	return "", fields, yearField, nil
 }
 
 // fieldBounds returns r adjusted for the parser options that relax range validation.

@@ -250,8 +250,8 @@ func (r *SpecAnalysis) checkDomDowWarning() {
 // analyzeSpec extracts metadata from the spec string.
 func (r *SpecAnalysis) analyzeSpec(spec string, p Parser) {
 	// Extract timezone
-	loc, remaining, _ := parseTimezone(spec)
-	r.Location = loc
+	_, remaining, _ := splitTimezone(spec)
+	r.Location, _ = p.specZone(spec, r.Schedule)
 
 	// Check for descriptors
 	if strings.HasPrefix(remaining, "@") {

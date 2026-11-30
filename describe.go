@@ -123,10 +123,31 @@ func (p Parser) withPlaceholderKey(spec string) Parser {
 		return p
 	}
 	// A spec that fails to split fails again in Parse.
-	if _, _, fields, _, err := p.specFields(spec); err == nil && len(fields) > 4 && containsHashExpr(fields[3:5]) {
+	if _, fields, _, err := p.fieldsOf(spec); err == nil && len(fields) > 4 && containsHashExpr(fields[3:5]) {
 		p.options &^= StrictDays
 	}
 	return p
+}
+
+// fieldsOf splits spec as specFields does, without loading its zone.
+func (p Parser) fieldsOf(spec string) (descriptor string, fields []string, yearField string, err error) {
+	_, rest, err := splitTimezone(spec)
+	if err != nil {
+		return "", nil, "", err
+	}
+	return p.splitFields(rest)
+}
+
+// specZone returns the zone spec writes, or time.Local, for sch, spec's
+// schedule from p.Parse. Without a cache that is the zone Parse just loaded
+// into sch. With one, Parse can return a schedule whose zone no longer loads,
+// so the zone is loaded again and its error returned.
+func (p Parser) specZone(spec string, sch Schedule) (*time.Location, error) {
+	if s, ok := sch.(*SpecSchedule); ok && p.cache == nil {
+		return s.Location, nil
+	}
+	loc, _, err := parseTimezone(spec)
+	return loc, err
 }
 
 // describe returns the description of spec and its note (N1–N8). sched is
@@ -138,12 +159,12 @@ func (p Parser) describe(spec string, sched *time.Location) (desc, note string, 
 	if err != nil {
 		return "", "", err
 	}
-	// The split loads a written zone again: with WithCache, Parse can return a
-	// schedule whose zone no longer loads.
-	loc, descriptor, fields, yearField, err := p.specFields(spec)
+	loc, err := p.specZone(spec, sch)
 	if err != nil {
 		return "", "", err
 	}
+	// The spec parsed, so it splits.
+	descriptor, fields, yearField, _ := p.fieldsOf(spec)
 	fields, text := p.expandDescriptor(descriptor, fields)
 	if text != "" {
 		return text, "", nil
@@ -746,7 +767,7 @@ var literalNames = []string{seconds.name, minutes.name, hours.name, dom.name, mo
 // item (Z7).
 func (p Parser) describeLiteral(spec string, fields []string, yearField, zone string) string {
 	// The spec parsed, so neither step can fail.
-	_, rest, _ := parseTimezone(spec)
+	_, rest, _ := splitTimezone(spec)
 	tokens := strings.Fields(rest)
 	written, _, _ := p.handleYearExtraction(tokens)
 	opts, _, _ := processOptionalFlags(p.options)
