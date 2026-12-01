@@ -69,33 +69,33 @@ const maxIdleDuration = 100000 * time.Hour
 // O(log n) insertion/removal and O(1) access to the next entry to run.
 // An index map provides O(1) entry lookup by ID.
 type Cron struct {
-	entries     entryHeap
-	entryIndex  map[EntryID]*Entry // O(1) lookup by ID
-	nameIndex   map[string]*Entry  // O(1) lookup by Name
-	chain       Chain
-	stop        chan struct{}
-	add         chan request[scheduleJobRequest, scheduleJobResponse]
-	remove      chan request[EntryID, *jobTracker]
-	update      chan request[updateScheduleRequest, error]
-	pause       chan request[pauseRequest, error]
-	trigger     chan request[triggerRequest, error]
-	snapshot    chan chan []Entry
-	entryLookup chan entryLookupRequest // O(1) single-entry lookup when running
-	nameLookup  chan nameLookupRequest  // O(1) entry lookup by name when running
-	running     bool
-	logger      Logger
-	runningMu   sync.Mutex
-	location    *time.Location
-	parser      ScheduleParser
-	nextID      EntryID
-	jobWaiter   *sync.WaitGroup
-	clock       Clock
-	hooks       *ObservabilityHooks
-	maxEntries  int                // 0 means unlimited
-	entryCount  atomic.Int64       // atomic counter for race-free limit checking
-	parentCtx   context.Context    // configured parent shared by scheduler runs
-	baseCtx     context.Context    // base context for all jobs
-	cancelCtx   context.CancelFunc // cancels baseCtx when Stop() is called
+	entries       entryHeap
+	entryIndex    map[EntryID]*Entry // O(1) lookup by ID
+	nameIndex     map[string]*Entry  // O(1) lookup by Name
+	chain         Chain
+	stop          chan struct{}
+	add           chan request[scheduleJobRequest, scheduleJobResponse]
+	remove        chan request[EntryID, *jobTracker]
+	update        chan request[updateScheduleRequest, error]
+	pause         chan request[pauseRequest, error]
+	trigger       chan request[triggerRequest, error]
+	snapshot      chan chan []Entry
+	entryLookup   chan entryLookupRequest // O(1) single-entry lookup when running
+	nameLookup    chan nameLookupRequest  // O(1) entry lookup by name when running
+	running       bool
+	logger        Logger
+	runningMu     sync.Mutex
+	location      *time.Location
+	parser        ScheduleParser
+	nextID        EntryID
+	jobWaiter     *sync.WaitGroup
+	clock         Clock
+	hooks         *ObservabilityHooks
+	maxEntries    int                                          // 0 means unlimited
+	entryCount    atomic.Int64                                 // atomic counter for race-free limit checking
+	newRunContext func() (context.Context, context.CancelFunc) // derives each run from the configured parent
+	baseCtx       context.Context                              // base context for all jobs
+	cancelCtx     context.CancelFunc                           // cancels baseCtx when Stop() is called
 
 	// indexDeletions tracks removals from index maps since last compaction.
 	// Go maps don't release memory when entries are deleted, so we periodically
@@ -578,8 +578,9 @@ func New(opts ...Option) *Cron {
 	}
 	// Create cancellable context derived from baseCtx (which may have been set by WithContext).
 	// cancelCtx is stored and called in Stop().
-	c.parentCtx = c.baseCtx
-	c.baseCtx, c.cancelCtx = context.WithCancel(c.parentCtx)
+	parent := c.baseCtx
+	c.newRunContext = func() (context.Context, context.CancelFunc) { return context.WithCancel(parent) }
+	c.baseCtx, c.cancelCtx = c.newRunContext()
 	return c
 }
 
@@ -1208,7 +1209,7 @@ func (c *Cron) initEntryContext(e *Entry) {
 // beginRun initializes a new generation after Stop. Called with runningMu held.
 func (c *Cron) beginRun() {
 	if c.cancelCtx == nil {
-		c.baseCtx, c.cancelCtx = context.WithCancel(c.parentCtx)
+		c.baseCtx, c.cancelCtx = c.newRunContext()
 		c.jobWaiter = &sync.WaitGroup{}
 		c.jobDone = make(chan jobDoneEvent, cap(c.jobDone))
 		for _, e := range c.entries {
