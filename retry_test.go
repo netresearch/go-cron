@@ -1163,7 +1163,7 @@ func TestCircuitState_IsOpenExactThreshold(t *testing.T) {
 	cooldown := time.Hour
 
 	for range threshold {
-		state.recordFailure()
+		state.finish(0, true, threshold)
 	}
 
 	open, remaining := state.isOpen(threshold, cooldown)
