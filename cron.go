@@ -69,32 +69,33 @@ const maxIdleDuration = 100000 * time.Hour
 // O(log n) insertion/removal and O(1) access to the next entry to run.
 // An index map provides O(1) entry lookup by ID.
 type Cron struct {
-	entries     entryHeap
-	entryIndex  map[EntryID]*Entry // O(1) lookup by ID
-	nameIndex   map[string]*Entry  // O(1) lookup by Name
-	chain       Chain
-	stop        chan struct{}
-	add         chan request[scheduleJobRequest, scheduleJobResponse]
-	remove      chan request[EntryID, *jobTracker]
-	update      chan request[updateScheduleRequest, error]
-	pause       chan request[pauseRequest, error]
-	trigger     chan request[triggerRequest, error]
-	snapshot    chan chan []Entry
-	entryLookup chan entryLookupRequest // O(1) single-entry lookup when running
-	nameLookup  chan nameLookupRequest  // O(1) entry lookup by name when running
-	running     bool
-	logger      Logger
-	runningMu   sync.Mutex
-	location    *time.Location
-	parser      ScheduleParser
-	nextID      EntryID
-	jobWaiter   sync.WaitGroup
-	clock       Clock
-	hooks       *ObservabilityHooks
-	maxEntries  int                // 0 means unlimited
-	entryCount  atomic.Int64       // atomic counter for race-free limit checking
-	baseCtx     context.Context    // base context for all jobs
-	cancelCtx   context.CancelFunc // cancels baseCtx when Stop() is called
+	entries       entryHeap
+	entryIndex    map[EntryID]*Entry // O(1) lookup by ID
+	nameIndex     map[string]*Entry  // O(1) lookup by Name
+	chain         Chain
+	stop          chan struct{}
+	add           chan request[scheduleJobRequest, scheduleJobResponse]
+	remove        chan request[EntryID, *jobTracker]
+	update        chan request[updateScheduleRequest, error]
+	pause         chan request[pauseRequest, error]
+	trigger       chan request[triggerRequest, error]
+	snapshot      chan chan []Entry
+	entryLookup   chan entryLookupRequest // O(1) single-entry lookup when running
+	nameLookup    chan nameLookupRequest  // O(1) entry lookup by name when running
+	running       bool
+	logger        Logger
+	runningMu     sync.Mutex
+	location      *time.Location
+	parser        ScheduleParser
+	nextID        EntryID
+	jobWaiter     *sync.WaitGroup
+	clock         Clock
+	hooks         *ObservabilityHooks
+	maxEntries    int                                          // 0 means unlimited
+	entryCount    atomic.Int64                                 // atomic counter for race-free limit checking
+	newRunContext func() (context.Context, context.CancelFunc) // derives each run from the configured parent
+	baseCtx       context.Context                              // base context for all jobs
+	cancelCtx     context.CancelFunc                           // cancels baseCtx when Stop() is called
 
 	// indexDeletions tracks removals from index maps since last compaction.
 	// Go maps don't release memory when entries are deleted, so we periodically
@@ -556,6 +557,7 @@ func New(opts ...Option) *Cron {
 		location:             time.Local,
 		parser:               standardParser,
 		clock:                RealClock{},
+		jobWaiter:            &sync.WaitGroup{},
 		baseCtx:              context.Background(), // Default base context
 		jobDone:              make(chan jobDoneEvent, 64),
 		parentToChildren:     make(map[EntryID][]EntryID),
@@ -576,7 +578,9 @@ func New(opts ...Option) *Cron {
 	}
 	// Create cancellable context derived from baseCtx (which may have been set by WithContext).
 	// cancelCtx is stored and called in Stop().
-	c.baseCtx, c.cancelCtx = context.WithCancel(c.baseCtx)
+	parent := c.baseCtx
+	c.newRunContext = func() (context.Context, context.CancelFunc) { return context.WithCancel(parent) }
+	c.baseCtx, c.cancelCtx = c.newRunContext()
 	return c
 }
 
@@ -1047,7 +1051,7 @@ func (c *Cron) scheduleJob(schedule Schedule, cmd Job, opts ...JobOption) (Entry
 
 	// Create per-entry context derived from the cron's base context.
 	// This allows per-entry cancellation on Remove or job replacement.
-	entry.entryCtx, entry.cancelEntryCtx = context.WithCancel(c.baseCtx)
+	c.initEntryContext(entry)
 
 	// Log info if both DOM and DOW are restricted (AND logic in effect)
 	if spec, ok := schedule.(*SpecSchedule); ok {
@@ -1182,7 +1186,7 @@ func (c *Cron) Start() {
 	if c.running {
 		return
 	}
-	c.running = true
+	c.beginRun()
 	go c.run()
 }
 
@@ -1193,9 +1197,26 @@ func (c *Cron) Run() {
 		c.runningMu.Unlock()
 		return
 	}
-	c.running = true
+	c.beginRun()
 	c.runningMu.Unlock()
 	c.run()
+}
+
+func (c *Cron) initEntryContext(e *Entry) {
+	e.entryCtx, e.cancelEntryCtx = context.WithCancel(c.baseCtx)
+}
+
+// beginRun initializes a new generation after Stop. Called with runningMu held.
+func (c *Cron) beginRun() {
+	if c.cancelCtx == nil {
+		c.baseCtx, c.cancelCtx = c.newRunContext()
+		c.jobWaiter = &sync.WaitGroup{}
+		c.jobDone = make(chan jobDoneEvent, cap(c.jobDone))
+		for _, e := range c.entries {
+			c.initEntryContext(e)
+		}
+	}
+	c.running = true
 }
 
 // run the scheduler.. this is private just due to the need to synchronize
@@ -1676,7 +1697,9 @@ func (c *Cron) startJob(entryCtx context.Context, entryRunning *jobTracker, entr
 }
 
 func (c *Cron) startJobWithExecution(entryCtx context.Context, entryRunning *jobTracker, entryID EntryID, originalJob, wrappedJob Job, info RunInfo, executionID string) {
-	c.jobWaiter.Add(1)
+	waiter := c.jobWaiter
+	completions := c.jobDone
+	waiter.Add(1)
 	entryRunning.start()
 
 	runCtx := context.WithValue(entryCtx, runInfoContextKey{}, info)
@@ -1687,7 +1710,7 @@ func (c *Cron) startJobWithExecution(entryCtx context.Context, entryRunning *job
 	}
 
 	go func() {
-		defer c.jobWaiter.Done()
+		defer waiter.Done()
 		defer entryRunning.finish()
 
 		c.hooks.callOnJobStart(entryID, originalJob, info.ScheduledTime)
@@ -1711,7 +1734,7 @@ func (c *Cron) startJobWithExecution(entryCtx context.Context, entryRunning *job
 		// completing, causing Stop()/StopWithTimeout() to hang.
 		if executionID != "" {
 			select {
-			case c.jobDone <- jobDoneEvent{
+			case completions <- jobDoneEvent{
 				EntryID:     entryID,
 				Panicked:    recovered != nil,
 				Skipped:     skipped.Load(),
@@ -1898,7 +1921,7 @@ func (c *Cron) updateSchedule(req *updateScheduleRequest) error {
 		if entry.cancelEntryCtx != nil {
 			entry.cancelEntryCtx()
 		}
-		entry.entryCtx, entry.cancelEntryCtx = context.WithCancel(c.baseCtx)
+		c.initEntryContext(entry)
 		entry.Job = req.job
 		entry.WrappedJob = c.chain.Then(req.job)
 	}
@@ -2452,10 +2475,12 @@ func (c *Cron) Stop() context.Context {
 	// Cancel the base context to signal running jobs to stop
 	if c.cancelCtx != nil {
 		c.cancelCtx()
+		c.cancelCtx = nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	waiter := c.jobWaiter
 	go func() {
-		c.jobWaiter.Wait()
+		waiter.Wait()
 		cancel()
 	}()
 	return ctx
