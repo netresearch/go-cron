@@ -152,6 +152,8 @@ type CircuitBreakerHandle struct {
 
 // State returns the current circuit breaker state.
 func (h *CircuitBreakerHandle) State() CircuitBreakerState {
+	h.state.mu.Lock()
+	defer h.state.mu.Unlock()
 	if open, _ := h.state.isOpen(h.threshold, h.cooldown); open {
 		return CircuitOpen
 	}
@@ -535,7 +537,9 @@ func RetryOnError(logger Logger, maxRetries int, initialDelay, maxDelay time.Dur
 type circuitState struct {
 	failures     atomic.Int64 // atomic: current consecutive failure count
 	lastFailNano atomic.Int64 // atomic: unix nano of last failure
-	mu           sync.Mutex   // only for state transitions
+	mu           sync.Mutex
+	generation   uint64 // invalidates earlier admissions on opening or recovery
+	probing      bool
 }
 
 // isOpen returns true if the circuit is open (in cooldown period).
@@ -555,22 +559,49 @@ func (s *circuitState) isHalfOpen(threshold int) bool {
 	return int(s.failures.Load()) >= threshold
 }
 
-// recordFailure increments the failure counter and returns the new count.
-func (s *circuitState) recordFailure() int64 {
+// admit reserves the single recovery probe while allowing normal jobs to overlap.
+func (s *circuitState) admit(threshold int, cooldown time.Duration) (generation uint64, probe, allowed bool, remaining time.Duration) {
 	s.mu.Lock()
-	newFailures := s.failures.Add(1)
-	s.lastFailNano.Store(time.Now().UnixNano())
-	s.mu.Unlock()
-	return newFailures
+	defer s.mu.Unlock()
+	open, remaining := s.isOpen(threshold, cooldown)
+	if open || s.probing {
+		return 0, false, false, remaining
+	}
+	s.probing = s.isHalfOpen(threshold)
+	return s.generation, s.probing, true, 0
 }
 
-// resetOnSuccess resets the circuit if successful, returning true if it was previously open.
-func (s *circuitState) resetOnSuccess(threshold int) bool {
+// abandonProbe releases a reservation if a callback panics or the job exits
+// its goroutine without returning. Normal probe completion advances generation.
+func (s *circuitState) abandonProbe(generation uint64) {
 	s.mu.Lock()
-	wasOpen := s.failures.Load() >= int64(threshold)
-	s.failures.Store(0)
-	s.mu.Unlock()
-	return wasOpen
+	defer s.mu.Unlock()
+	if generation == s.generation {
+		s.probing = false
+	}
+}
+
+// finish ignores completions from jobs admitted before the circuit opened.
+func (s *circuitState) finish(generation uint64, failed bool, threshold int) (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.generation != generation {
+		return 0, false
+	}
+	if s.probing && !failed {
+		s.generation++
+	}
+	s.probing = false
+	if !failed {
+		s.failures.Store(0)
+		return 0, true
+	}
+	count := s.failures.Add(1)
+	s.lastFailNano.Store(time.Now().UnixNano())
+	if count >= int64(threshold) {
+		s.generation++
+	}
+	return count, true
 }
 
 // logCircuitFailure logs a circuit breaker failure with appropriate message.
@@ -634,8 +665,7 @@ func notifyFailureTransition(cb func(CircuitBreakerEvent), wasHalfOpen bool, new
 }
 
 // notifyRecovery emits a state-change callback when the circuit closes after
-// a successful probe. This is only called from resetOnSuccess which requires
-// failures >= threshold, so the prior state is always HalfOpen.
+// a successful probe. The prior state is HalfOpen.
 func notifyRecovery(cb func(CircuitBreakerEvent)) {
 	if cb == nil {
 		return
@@ -652,18 +682,17 @@ func circuitBreakerImpl(logger Logger, threshold int, cooldown time.Duration, op
 	wrapper := func(j Job) Job {
 		return FuncJob(func() {
 			// Check if circuit is open
-			if open, remaining := state.isOpen(threshold, cooldown); open {
+			generation, wasHalfOpen, allowed, remaining := state.admit(threshold, cooldown)
+			if !allowed {
 				logger.Info("circuit breaker open",
 					"failures", state.failures.Load(),
 					"cooldown_remaining", remaining.Round(time.Second))
 				return
 			}
 
-			// Determine current state for event tracking
-			wasHalfOpen := state.isHalfOpen(threshold)
-
 			// Log half-open state and emit transition event
 			if wasHalfOpen {
+				defer state.abandonProbe(generation)
 				logger.Info("circuit breaker half-open", "attempting_recovery", true)
 				if cfg.callback != nil {
 					cfg.callback(CircuitBreakerEvent{
@@ -677,13 +706,16 @@ func circuitBreakerImpl(logger Logger, threshold int, cooldown time.Duration, op
 			panicValue := safeExecute(j.Run)
 
 			if panicValue != nil {
-				newFailures := state.recordFailure()
+				newFailures, current := state.finish(generation, true, threshold)
+				if !current {
+					panic(panicValue)
+				}
 				logCircuitFailure(logger, panicValue, newFailures, threshold, cooldown)
 				notifyFailureTransition(cfg.callback, wasHalfOpen, newFailures, threshold, panicValue)
 				panic(panicValue)
 			}
 
-			if state.resetOnSuccess(threshold) {
+			if _, current := state.finish(generation, false, threshold); current && wasHalfOpen {
 				logger.Info("circuit breaker closed", "recovered", true)
 				notifyRecovery(cfg.callback)
 			}
