@@ -1438,6 +1438,8 @@ func TestAnalyzeSpecWrappedHours(t *testing.T) {
 		{"0 22-1,20-3 * * 5", fmt.Sprintf(fri, "22-1 and 20-3", "hours 0, 1, 2, and 3 run")},
 		{"0 0,22-2/3 * * 5", fmt.Sprintf(fri, "22-2/3", "hour 1 runs")}, // hour 0 is its own item
 		{"0 22-2 * * SUN-SAT/2", fmt.Sprintf(days, "22-2", "hours 0, 1, and 2 run") + `. For each night into the next day, use two schedules: "0 22,23 * * SUN-SAT/2" and "0 0-2 * * 0,1,3,5"`},
+		{"0 22-2 * * THU", "hours 22-2 wrap past midnight, but the day applies to each run: hours 0, 1, and 2 run on Thursday, not Friday" + `. For Thursday night into Friday, use two schedules: "0 22,23 * * THU" and "0 0-2 * * 5"`},
+		{"0 +22-2 * * 5", fmt.Sprintf(fri, "+22-2", "hours 0, 1, and 2 run") + `. For Friday night into Saturday, use two schedules: "0 22,23 * * 5" and "0 0-2 * * 6"`},
 		{"0 22-2 * * *", ""},
 		{"0 22-2 * * 0-7", ""},
 		{"0 22-2 * * 1-7", ""},
@@ -1448,23 +1450,28 @@ func TestAnalyzeSpecWrappedHours(t *testing.T) {
 		{"@daily", ""},
 	}
 	for _, tt := range tests {
-		t.Run(tt.spec, func(t *testing.T) {
-			r := p.AnalyzeSpec(tt.spec)
-			if !r.Valid {
-				t.Fatalf("invalid: %v", r.Error)
-			}
-			got := slices.DeleteFunc(slices.Clone(r.Warnings), func(w string) bool { return !strings.HasPrefix(w, "hours ") })
-			var want []string
-			if tt.want != "" {
-				want = []string{tt.want}
-			}
-			if !slices.Equal(got, want) {
-				t.Errorf("warnings %q\nwant %q", got, want)
-			}
-			if _, advice, ok := strings.Cut(tt.want, "use two schedules: "); ok {
-				checkWrapAdvice(t, p, tt.spec, advice)
-			}
-		})
+		t.Run(tt.spec, func(t *testing.T) { checkWrapWarning(t, p, tt.spec, tt.want) })
+	}
+}
+
+// checkWrapWarning checks that spec gets the wrapped-hours warning want ("" for
+// none) and that the schedules it advises run spec's runs.
+func checkWrapWarning(t *testing.T, p Parser, spec, want string) {
+	t.Helper()
+	r := p.AnalyzeSpec(spec)
+	if !r.Valid {
+		t.Fatalf("invalid: %v", r.Error)
+	}
+	got := slices.DeleteFunc(slices.Clone(r.Warnings), func(w string) bool { return !strings.HasPrefix(w, "hours ") })
+	var wants []string
+	if want != "" {
+		wants = []string{want}
+	}
+	if !slices.Equal(got, wants) {
+		t.Errorf("warnings %q\nwant %q", got, wants)
+	}
+	if _, advice, ok := strings.Cut(want, "use two schedules: "); ok {
+		checkWrapAdvice(t, p, spec, advice)
 	}
 }
 
@@ -1506,12 +1513,27 @@ func checkWrapAdvice(t *testing.T, p Parser, spec, advice string) {
 	}
 }
 
-// TestAnalyzeSpecWrappedHoursSteppedStar checks that a stepped star in the day
-// of the month, which StepWildcard counts as unrestricted for DowOrDom but
-// which still selects odd days only, gets no two-schedule advice.
-func TestAnalyzeSpecWrappedHoursSteppedStar(t *testing.T) {
-	r := NewParser(Minute | Hour | Dom | Month | Dow | DowOrDom | StepWildcard).AnalyzeSpec("0 22-2 */2 * FRI")
-	if len(r.Warnings) != 1 || strings.Contains(r.Warnings[0], "two schedules") || !strings.HasPrefix(r.Warnings[0], "hours 22-2 wrap") {
-		t.Errorf("warnings %q, want the wrapped-hours warning without advice", r.Warnings)
+// TestAnalyzeSpecWrappedHoursDowOrDom checks the wrapped-hours warning when
+// the two day fields are ORed: a day field that covers its range runs the spec
+// every day, and no two schedules are advised for ORed days. A stepped star,
+// which StepWildcard counts as unrestricted, ANDs the fields again but still
+// selects odd days only, so it gets no advice either.
+func TestAnalyzeSpecWrappedHoursDowOrDom(t *testing.T) {
+	const days = "hours 22-2 wrap past midnight, but the day applies to each run: hours 0, 1, and 2 run on the days the spec gives, not the day after"
+	or := NewParser(Minute | Hour | Dom | Month | Dow | DowOrDom)
+	step := NewParser(Minute | Hour | Dom | Month | Dow | DowOrDom | StepWildcard)
+	tests := []struct {
+		p    Parser
+		spec string
+		want string
+	}{
+		{or, "0 22-2 1-31 * 5", ""},
+		{or, "0 22-2 13 * 0-6", ""},
+		{or, "0 22-2 1-15 * 5", days},
+		{or, "0 22-2 * * 5", "hours 22-2 wrap past midnight, but the day applies to each run: hours 0, 1, and 2 run on Friday, not Saturday" + `. For Friday night into Saturday, use two schedules: "0 22,23 * * 5" and "0 0-2 * * 6"`},
+		{step, "0 22-2 */2 * FRI", days},
+	}
+	for _, tt := range tests {
+		t.Run(tt.spec, func(t *testing.T) { checkWrapWarning(t, tt.p, tt.spec, tt.want) })
 	}
 }
