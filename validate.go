@@ -292,7 +292,7 @@ func (r *SpecAnalysis) checkNoRunAhead(now time.Time) {
 		if span == 1 {
 			unit = years.name
 		}
-		r.Warnings = append(r.Warnings, fmt.Sprintf("the next run is in %d, after the %d %s Next searches; raise the limit with WithMaxSearchYears", y, span, unit))
+		r.Warnings = append(r.Warnings, fmt.Sprintf("the next run is in %d, after the %d %s that Next searches; raise the limit with WithMaxSearchYears", y, span, unit))
 		return
 	}
 	r.Warnings = append(r.Warnings, "no run left - it matches no time from now on")
@@ -489,7 +489,7 @@ func (r *SpecAnalysis) checkWrappedHours(spec string, p Parser) {
 	if morning == 0 || everyDom && NormalizeDOW(s.Dow)&allDow == allDow {
 		return
 	}
-	day, next, night := "the days it names", "the day after", "each night into the next day"
+	day, next, night := "the days the spec gives", "the day after", "each night into the next day"
 	if v, ok := dowValue(r.Fields["day_of_week"]); ok && everyDom {
 		day, next = time.Weekday(v%7).String(), time.Weekday((v+1)%7).String()
 		night = day + " night into " + next
