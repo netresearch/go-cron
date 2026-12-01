@@ -88,11 +88,12 @@ type Cron struct {
 	location    *time.Location
 	parser      ScheduleParser
 	nextID      EntryID
-	jobWaiter   sync.WaitGroup
+	jobWaiter   *sync.WaitGroup
 	clock       Clock
 	hooks       *ObservabilityHooks
 	maxEntries  int                // 0 means unlimited
 	entryCount  atomic.Int64       // atomic counter for race-free limit checking
+	parentCtx   context.Context    // configured parent shared by scheduler runs
 	baseCtx     context.Context    // base context for all jobs
 	cancelCtx   context.CancelFunc // cancels baseCtx when Stop() is called
 
@@ -556,6 +557,7 @@ func New(opts ...Option) *Cron {
 		location:             time.Local,
 		parser:               standardParser,
 		clock:                RealClock{},
+		jobWaiter:            &sync.WaitGroup{},
 		baseCtx:              context.Background(), // Default base context
 		jobDone:              make(chan jobDoneEvent, 64),
 		parentToChildren:     make(map[EntryID][]EntryID),
@@ -576,7 +578,8 @@ func New(opts ...Option) *Cron {
 	}
 	// Create cancellable context derived from baseCtx (which may have been set by WithContext).
 	// cancelCtx is stored and called in Stop().
-	c.baseCtx, c.cancelCtx = context.WithCancel(c.baseCtx)
+	c.parentCtx = c.baseCtx
+	c.baseCtx, c.cancelCtx = context.WithCancel(c.parentCtx)
 	return c
 }
 
@@ -1182,7 +1185,7 @@ func (c *Cron) Start() {
 	if c.running {
 		return
 	}
-	c.running = true
+	c.beginRun()
 	go c.run()
 }
 
@@ -1193,9 +1196,21 @@ func (c *Cron) Run() {
 		c.runningMu.Unlock()
 		return
 	}
-	c.running = true
+	c.beginRun()
 	c.runningMu.Unlock()
 	c.run()
+}
+
+// beginRun initializes a new generation after Stop. Called with runningMu held.
+func (c *Cron) beginRun() {
+	if c.cancelCtx == nil {
+		c.baseCtx, c.cancelCtx = context.WithCancel(c.parentCtx)
+		c.jobWaiter = &sync.WaitGroup{}
+		for _, e := range c.entries {
+			e.entryCtx, e.cancelEntryCtx = context.WithCancel(c.baseCtx)
+		}
+	}
+	c.running = true
 }
 
 // run the scheduler.. this is private just due to the need to synchronize
@@ -1676,7 +1691,8 @@ func (c *Cron) startJob(entryCtx context.Context, entryRunning *jobTracker, entr
 }
 
 func (c *Cron) startJobWithExecution(entryCtx context.Context, entryRunning *jobTracker, entryID EntryID, originalJob, wrappedJob Job, info RunInfo, executionID string) {
-	c.jobWaiter.Add(1)
+	waiter := c.jobWaiter
+	waiter.Add(1)
 	entryRunning.start()
 
 	runCtx := context.WithValue(entryCtx, runInfoContextKey{}, info)
@@ -1687,7 +1703,7 @@ func (c *Cron) startJobWithExecution(entryCtx context.Context, entryRunning *job
 	}
 
 	go func() {
-		defer c.jobWaiter.Done()
+		defer waiter.Done()
 		defer entryRunning.finish()
 
 		c.hooks.callOnJobStart(entryID, originalJob, info.ScheduledTime)
@@ -2452,10 +2468,12 @@ func (c *Cron) Stop() context.Context {
 	// Cancel the base context to signal running jobs to stop
 	if c.cancelCtx != nil {
 		c.cancelCtx()
+		c.cancelCtx = nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	waiter := c.jobWaiter
 	go func() {
-		c.jobWaiter.Wait()
+		waiter.Wait()
 		cancel()
 	}()
 	return ctx
