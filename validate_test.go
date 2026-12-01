@@ -1350,12 +1350,12 @@ func TestAnalyzeSpecNeverRuns(t *testing.T) {
 }
 
 // TestAnalyzeSpecNoRunAhead checks the warning for a spec with no run within
-// the years Next searches, at a fixed time.
+// the years that Next searches, at a fixed time.
 func TestAnalyzeSpecNoRunAhead(t *testing.T) {
 	const left = "no run left - it matches no time from now on"
 	const keyNever = "never runs - no calendar date matches the day-of-month, day-of-week, month and year fields together, for this hash key"
 	later := func(year, n int, unit string) string {
-		return fmt.Sprintf("the next run is in %d, after the %d %s Next searches; raise the limit with WithMaxSearchYears", year, n, unit)
+		return fmt.Sprintf("the next run is in %d, after the %d %s that Next searches; raise the limit with WithMaxSearchYears", year, n, unit)
 	}
 	now := time.Date(2026, time.November, 30, 12, 0, 0, 0, time.UTC)
 	p := NewParser(Minute | Hour | Dom | Month | Dow | YearOptional | Descriptor | DowNth | Hash).WithHashKey("job")
@@ -1417,7 +1417,7 @@ func TestAnalyzeSpecNoRunAhead(t *testing.T) {
 // spec's evening runs on its days and its morning runs on the day after.
 func TestAnalyzeSpecWrappedHours(t *testing.T) {
 	const fri = "hours %s wrap past midnight, but the day applies to each run: %s on Friday, not Saturday"
-	const days = "hours %s wrap past midnight, but the day applies to each run: %s on the days it names, not the day after"
+	const days = "hours %s wrap past midnight, but the day applies to each run: %s on the days the spec gives, not the day after"
 	p := NewParser(SecondOptional | Minute | Hour | Dom | Month | Dow | YearOptional | Descriptor | Hash | DowNth).WithHashKey("job")
 	tests := []struct {
 		spec string
