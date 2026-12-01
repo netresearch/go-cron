@@ -92,3 +92,32 @@ func TestStopWaitsOnlyForItsRun(t *testing.T) {
 		t.Fatal("old stop waited for new job")
 	}
 }
+
+// Hold two workflow completions at the boundary between job return and dispatch.
+// One is queued before the restart and the other returns after it.
+func TestWorkflowCompletionQueueIsPerRun(t *testing.T) {
+	c := New()
+	// An explicit buffer makes the two orderings deterministic, including when
+	// the scheduler's default completion channel is unbuffered.
+	c.jobDone = make(chan jobDoneEvent, 2)
+	oldQueue := c.jobDone
+	blocked := make(chan struct{})
+	worker := FuncJob(func() { <-blocked })
+	c.startJobWithExecution(context.Background(), &jobTracker{}, 1, worker, worker, RunInfo{}, "late")
+	stopped := c.Stop()
+	oldQueue <- jobDoneEvent{ExecutionID: "queued"}
+	c.Start()
+	defer c.Stop()
+	close(blocked)
+	select {
+	case <-stopped.Done():
+	case <-time.After(time.Second):
+		t.Fatal("previous run did not finish")
+	}
+	if c.jobDone == oldQueue {
+		t.Fatal("restart reused the old workflow completion queue")
+	}
+	if n := len(oldQueue); n != 2 {
+		t.Fatalf("old queue has %d events, want both old completions", n)
+	}
+}

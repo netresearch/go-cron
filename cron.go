@@ -1210,6 +1210,7 @@ func (c *Cron) beginRun() {
 	if c.cancelCtx == nil {
 		c.baseCtx, c.cancelCtx = context.WithCancel(c.parentCtx)
 		c.jobWaiter = &sync.WaitGroup{}
+		c.jobDone = make(chan jobDoneEvent, cap(c.jobDone))
 		for _, e := range c.entries {
 			c.initEntryContext(e)
 		}
@@ -1696,6 +1697,7 @@ func (c *Cron) startJob(entryCtx context.Context, entryRunning *jobTracker, entr
 
 func (c *Cron) startJobWithExecution(entryCtx context.Context, entryRunning *jobTracker, entryID EntryID, originalJob, wrappedJob Job, info RunInfo, executionID string) {
 	waiter := c.jobWaiter
+	completions := c.jobDone
 	waiter.Add(1)
 	entryRunning.start()
 
@@ -1731,7 +1733,7 @@ func (c *Cron) startJobWithExecution(entryCtx context.Context, entryRunning *job
 		// completing, causing Stop()/StopWithTimeout() to hang.
 		if executionID != "" {
 			select {
-			case c.jobDone <- jobDoneEvent{
+			case completions <- jobDoneEvent{
 				EntryID:     entryID,
 				Panicked:    recovered != nil,
 				Skipped:     skipped.Load(),
