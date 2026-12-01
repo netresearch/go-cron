@@ -1050,7 +1050,7 @@ func (c *Cron) scheduleJob(schedule Schedule, cmd Job, opts ...JobOption) (Entry
 
 	// Create per-entry context derived from the cron's base context.
 	// This allows per-entry cancellation on Remove or job replacement.
-	entry.entryCtx, entry.cancelEntryCtx = context.WithCancel(c.baseCtx)
+	c.initEntryContext(entry)
 
 	// Log info if both DOM and DOW are restricted (AND logic in effect)
 	if spec, ok := schedule.(*SpecSchedule); ok {
@@ -1201,13 +1201,17 @@ func (c *Cron) Run() {
 	c.run()
 }
 
+func (c *Cron) initEntryContext(e *Entry) {
+	e.entryCtx, e.cancelEntryCtx = context.WithCancel(c.baseCtx)
+}
+
 // beginRun initializes a new generation after Stop. Called with runningMu held.
 func (c *Cron) beginRun() {
 	if c.cancelCtx == nil {
 		c.baseCtx, c.cancelCtx = context.WithCancel(c.parentCtx)
 		c.jobWaiter = &sync.WaitGroup{}
 		for _, e := range c.entries {
-			e.entryCtx, e.cancelEntryCtx = context.WithCancel(c.baseCtx)
+			c.initEntryContext(e)
 		}
 	}
 	c.running = true
@@ -1914,7 +1918,7 @@ func (c *Cron) updateSchedule(req *updateScheduleRequest) error {
 		if entry.cancelEntryCtx != nil {
 			entry.cancelEntryCtx()
 		}
-		entry.entryCtx, entry.cancelEntryCtx = context.WithCancel(c.baseCtx)
+		c.initEntryContext(entry)
 		entry.Job = req.job
 		entry.WrappedJob = c.chain.Then(req.job)
 	}

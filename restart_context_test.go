@@ -5,6 +5,7 @@ package cron
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -28,7 +29,7 @@ func TestSchedulerContextAcrossRuns(t *testing.T) {
 		}
 		select {
 		case ctx := <-received:
-			if ctx.Err() != want || ctx.Value(key{}) != "parent" {
+			if !errors.Is(ctx.Err(), want) || ctx.Value(key{}) != "parent" {
 				t.Fatalf("job context err=%v, value=%v", ctx.Err(), ctx.Value(key{}))
 			}
 			return ctx
