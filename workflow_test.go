@@ -62,6 +62,7 @@ func TestJobResult_String(t *testing.T) {
 		{ResultSuccess, "Success"},
 		{ResultFailure, "Failure"},
 		{ResultSkipped, "Skipped"},
+		{ResultCanceled, "Canceled"},
 		{JobResult(99), "JobResult(99)"},
 	}
 	for _, tt := range tests {
@@ -82,6 +83,7 @@ func TestJobResult_IsTerminal(t *testing.T) {
 		{ResultSuccess, true},
 		{ResultFailure, true},
 		{ResultSkipped, true},
+		{ResultCanceled, true},
 		{JobResult(99), false},
 	}
 	for _, tt := range tests {

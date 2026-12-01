@@ -88,6 +88,10 @@ func TestWorkflowRunOnceTerminalResults(t *testing.T) {
 	c := New(WithObservability(ObservabilityHooks{OnWorkflowComplete: func(_ string, _ EntryID, r map[EntryID]JobResult) { done <- r }}))
 	root, _ := c.AddFunc("@triggered", func() {}, WithRunOnce())
 	child, _ := c.AddFunc("@triggered", func() {})
+	cleanup, _ := c.AddFunc("@triggered", func() {})
+	if err := c.AddDependency(cleanup, child, OnSkipped); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.AddDependency(child, root, OnSuccess); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +102,7 @@ func TestWorkflowRunOnceTerminalResults(t *testing.T) {
 	}
 	select {
 	case r := <-done:
-		if r[root] != ResultSuccess || r[child] != ResultSkipped {
+		if r[root] != ResultSuccess || r[child] != ResultSkipped || r[cleanup] != ResultSuccess {
 			t.Errorf("unexpected results %v", r)
 		}
 	case <-time.After(time.Second):

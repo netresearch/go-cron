@@ -1749,9 +1749,42 @@ func (c *Cron) processWorkflowEvent(event jobDoneEvent) {
 
 	c.evaluateChildren(exec, event.EntryID)
 
+	if len(exec.inFlight) != 0 {
+		return
+	}
+	// Graph edits may have removed the edge that would wake a pending step.
+	// Visit its remaining parents first, so OnSkipped and OnComplete still fire.
+	visited := make(map[EntryID]bool)
+	for id, result := range exec.Results {
+		if result == ResultPending {
+			c.settlePending(exec, id, visited)
+		}
+	}
 	if len(exec.inFlight) == 0 {
 		c.completeWorkflowExecution(exec)
 	}
+}
+
+// settlePending reconciles the acyclic live graph when no job can report a
+// completion. A parent outside this execution cannot satisfy its condition.
+func (c *Cron) settlePending(exec *activeWorkflow, id EntryID, visited map[EntryID]bool) {
+	if visited[id] || exec.inFlight[id] || exec.Results[id] != ResultPending {
+		return
+	}
+	visited[id] = true
+	for _, dep := range c.entryDeps[id] {
+		if result, ok := exec.Results[dep.ParentID]; ok && result == ResultPending {
+			c.settlePending(exec, dep.ParentID, visited)
+			if exec.Results[dep.ParentID] == ResultPending {
+				return
+			}
+		}
+	}
+	if c.shouldTriggerChild(exec.WorkflowExecution, id) {
+		c.triggerWorkflowChild(exec, id)
+		return
+	}
+	exec.Results[id] = ResultSkipped
 }
 
 // evaluateChildren checks each child of parentID and either triggers or skips it.
@@ -1767,6 +1800,8 @@ func (c *Cron) evaluateChildren(exec *activeWorkflow, parentID EntryID) {
 			c.triggerWorkflowChild(exec, childID)
 		} else if c.allParentsResolved(exec.WorkflowExecution, childID) {
 			exec.Results[childID] = ResultSkipped
+		}
+		if exec.Results[childID] == ResultSkipped {
 			c.evaluateChildren(exec, childID)
 		}
 	}
@@ -1802,13 +1837,8 @@ func (c *Cron) allParentsResolved(exec *WorkflowExecution, childID EntryID) bool
 // triggerWorkflowChild triggers a child entry within a workflow execution.
 func (c *Cron) triggerWorkflowChild(exec *activeWorkflow, childID EntryID) {
 	entry, ok := c.entryIndex[childID]
-	if !ok {
+	if !ok || entry.Paused {
 		exec.Results[childID] = ResultSkipped
-		return
-	}
-	if entry.Paused {
-		exec.Results[childID] = ResultSkipped
-		c.evaluateChildren(exec, childID)
 		return
 	}
 
