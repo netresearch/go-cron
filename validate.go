@@ -478,15 +478,18 @@ const (
 // spec that restricts the day. The day applies to each run, so the runs after
 // midnight fall on the day the spec names, not the day after: "0 22-2/2 * * 5"
 // runs on Friday at 0:00, 2:00 and 22:00. When two schedules give the night
-// into the next day exactly, the warning names them.
+// into the next day exactly, the warning names them. A spec that runs every
+// day gets no warning: both day fields cover their range, or, with the fields
+// ORed (DowOrDom), one of them does.
 func (r *SpecAnalysis) checkWrappedHours(spec string, p Parser) {
 	s, ok := r.Schedule.(*SpecSchedule)
 	if !ok {
 		return
 	}
-	everyDom := s.Dom&allDom == allDom
+	everyDom, everyDow := s.Dom&allDom == allDom, NormalizeDOW(s.Dow)&allDow == allDow
+	ored := s.DowOrDom && (s.Dom|s.Dow)&starBit == 0
 	items, morning := p.wrappedMorning(r.Fields[unitHour])
-	if morning == 0 || everyDom && NormalizeDOW(s.Dow)&allDow == allDow {
+	if morning == 0 || everyDom && everyDow || ored && (everyDom || everyDow) {
 		return
 	}
 	day, next, night := "the days the spec gives", "the day after", "each night into the next day"
@@ -508,8 +511,8 @@ func (p Parser) wrappedMorning(field string) (items []string, morning uint64) {
 	for item := range strings.SplitSeq(field, ",") {
 		rng, _, _ := strings.Cut(item, "/")
 		lo, hi, found := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(rng, "H("), ")"), "-")
-		a, errA := strconv.ParseUint(lo, 10, 8)
-		b, errB := strconv.ParseUint(hi, 10, 8)
+		a, errA := mustParseInt(lo)
+		b, errB := mustParseInt(hi)
 		if !found || errA != nil || errB != nil || a <= b {
 			continue
 		}
@@ -537,7 +540,7 @@ func wrapAdvice(spec string, p Parser, s *SpecSchedule, morning uint64) (evening
 	}
 	hour, okHour := at[Hour]
 	day, okDay := at[Dow]
-	if !okHour || !okDay || strings.ContainsAny(fields[hour], ",H") || strings.Contains(fields[day], "H") ||
+	if !okHour || !okDay || strings.ContainsAny(fields[hour], ",H") || containsHashExpr(fields[day:day+1]) ||
 		s.Dom&allDom != allDom || s.Month&allMonths != allMonths || len(s.Year) > 0 ||
 		len(s.DowConstraints) > 0 || s.Hour&^morning == 0 {
 		return "", "", false
