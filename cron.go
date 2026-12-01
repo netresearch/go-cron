@@ -112,7 +112,8 @@ type Cron struct {
 	entryDeps map[EntryID][]Dependency
 
 	// activeExecutions tracks in-progress workflow executions.
-	activeExecutions map[string]*WorkflowExecution
+	activeExecutions map[string]*activeWorkflow
+	loopDone         chan struct{}
 
 	// completedExecutions stores completed executions for query (FIFO order).
 	completedExecutions []*WorkflowExecution
@@ -557,10 +558,10 @@ func New(opts ...Option) *Cron {
 		parser:               standardParser,
 		clock:                RealClock{},
 		baseCtx:              context.Background(), // Default base context
-		jobDone:              make(chan jobDoneEvent, 64),
+		jobDone:              make(chan jobDoneEvent),
 		parentToChildren:     make(map[EntryID][]EntryID),
 		entryDeps:            make(map[EntryID][]Dependency),
-		activeExecutions:     make(map[string]*WorkflowExecution),
+		activeExecutions:     make(map[string]*activeWorkflow),
 		workflowRetention:    100,
 		addDep:               make(chan request[addDepRequest, error]),
 		removeDep:            make(chan request[removeDepRequest, error]),
@@ -1496,6 +1497,8 @@ func (c *Cron) processDueEntries(now time.Time) {
 }
 
 func (c *Cron) run() {
+	c.loopDone = make(chan struct{})
+	defer close(c.loopDone)
 	c.logger.Info("start")
 
 	// Figure out the next activation times for each entry and initialize heap.
@@ -1651,9 +1654,7 @@ func (c *Cron) run() {
 			case replyChan := <-c.queryActiveWorkflows:
 				result := make([]WorkflowExecution, 0, len(c.activeExecutions))
 				for _, exec := range c.activeExecutions {
-					cp := *exec
-					cp.Results = maps.Clone(exec.Results)
-					result = append(result, cp)
+					result = append(result, *exec.clone())
 				}
 				replyChan <- result
 				continue
@@ -1679,6 +1680,7 @@ func (c *Cron) startJobWithExecution(entryCtx context.Context, entryRunning *job
 	c.jobWaiter.Add(1)
 	entryRunning.start()
 
+	loopDone := c.loopDone
 	runCtx := context.WithValue(entryCtx, runInfoContextKey{}, info)
 	var skipped atomic.Bool
 	if executionID != "" {
@@ -1705,10 +1707,7 @@ func (c *Cron) startJobWithExecution(entryCtx context.Context, entryRunning *job
 		c.hooks.callOnJobComplete(entryID, originalJob, duration, recovered)
 
 		// Send completion event for workflow orchestration.
-		// Use select with entryCtx to avoid blocking if the run loop
-		// has exited (e.g., after Stop()). Without this, the goroutine
-		// would block on jobDone forever and prevent jobWaiter from
-		// completing, causing Stop()/StopWithTimeout() to hang.
+		// Keep reporting removed or replaced entries until this run loop exits.
 		if executionID != "" {
 			select {
 			case c.jobDone <- jobDoneEvent{
@@ -1718,7 +1717,7 @@ func (c *Cron) startJobWithExecution(entryCtx context.Context, entryRunning *job
 				PanicValue:  recovered,
 				ExecutionID: executionID,
 			}:
-			case <-entryCtx.Done():
+			case <-loopDone:
 				// Scheduler stopped; don't block on jobDone
 			}
 			return // Don't re-panic for workflow jobs
@@ -1738,6 +1737,7 @@ func (c *Cron) processWorkflowEvent(event jobDoneEvent) {
 		return
 	}
 
+	delete(exec.inFlight, event.EntryID)
 	switch {
 	case event.Panicked:
 		exec.Results[event.EntryID] = ResultFailure
@@ -1749,23 +1749,23 @@ func (c *Cron) processWorkflowEvent(event jobDoneEvent) {
 
 	c.evaluateChildren(exec, event.EntryID)
 
-	if exec.IsComplete() {
+	if len(exec.inFlight) == 0 {
 		c.completeWorkflowExecution(exec)
 	}
 }
 
 // evaluateChildren checks each child of parentID and either triggers or skips it.
-func (c *Cron) evaluateChildren(exec *WorkflowExecution, parentID EntryID) {
+func (c *Cron) evaluateChildren(exec *activeWorkflow, parentID EntryID) {
 	children := c.parentToChildren[parentID]
 	for _, childID := range children {
 		result, ok := exec.Results[childID]
-		if !ok || result != ResultPending {
+		if !ok || result != ResultPending || exec.inFlight[childID] {
 			continue
 		}
 
-		if c.shouldTriggerChild(exec, childID) {
+		if c.shouldTriggerChild(exec.WorkflowExecution, childID) {
 			c.triggerWorkflowChild(exec, childID)
-		} else if c.allParentsResolved(exec, childID) {
+		} else if c.allParentsResolved(exec.WorkflowExecution, childID) {
 			exec.Results[childID] = ResultSkipped
 			c.evaluateChildren(exec, childID)
 		}
@@ -1800,7 +1800,7 @@ func (c *Cron) allParentsResolved(exec *WorkflowExecution, childID EntryID) bool
 }
 
 // triggerWorkflowChild triggers a child entry within a workflow execution.
-func (c *Cron) triggerWorkflowChild(exec *WorkflowExecution, childID EntryID) {
+func (c *Cron) triggerWorkflowChild(exec *activeWorkflow, childID EntryID) {
 	entry, ok := c.entryIndex[childID]
 	if !ok {
 		exec.Results[childID] = ResultSkipped
@@ -1813,14 +1813,24 @@ func (c *Cron) triggerWorkflowChild(exec *WorkflowExecution, childID EntryID) {
 	}
 
 	now := c.now()
+	exec.inFlight[childID] = true
 	c.startJobWithExecution(entry.entryCtx, entry.running, entry.ID, entry.Job, entry.WrappedJob, RunInfo{ScheduledTime: now, Trigger: TriggerDependency}, exec.ID)
 	entry.Prev = now
 }
 
 // completeWorkflowExecution moves an execution from active to completed.
-func (c *Cron) completeWorkflowExecution(exec *WorkflowExecution) {
+func (c *Cron) completeWorkflowExecution(exec *activeWorkflow) {
+	for id, result := range exec.Results {
+		if result == ResultPending {
+			if exec.inFlight[id] {
+				exec.Results[id] = ResultCanceled
+			} else {
+				exec.Results[id] = ResultSkipped
+			}
+		}
+	}
 	delete(c.activeExecutions, exec.ID)
-	c.completedExecutions = append(c.completedExecutions, exec)
+	c.completedExecutions = append(c.completedExecutions, exec.WorkflowExecution)
 
 	if c.workflowRetention > 0 && len(c.completedExecutions) > c.workflowRetention {
 		excess := len(c.completedExecutions) - c.workflowRetention
@@ -1845,7 +1855,7 @@ func (c *Cron) startWorkflowExecution(entry *Entry, scheduledTime time.Time, tri
 		exec.Results[id] = ResultPending
 	}
 
-	c.activeExecutions[execID] = exec
+	c.activeExecutions[execID] = &activeWorkflow{WorkflowExecution: exec, inFlight: map[EntryID]bool{entry.ID: true}}
 	c.startJobWithExecution(entry.entryCtx, entry.running, entry.ID, entry.Job, entry.WrappedJob, RunInfo{ScheduledTime: scheduledTime, Trigger: trigger}, execID)
 }
 
@@ -2447,6 +2457,9 @@ func (c *Cron) Stop() context.Context {
 	defer c.runningMu.Unlock()
 	if c.running {
 		c.stop <- struct{}{}
+		for _, exec := range c.activeExecutions {
+			c.completeWorkflowExecution(exec)
+		}
 		c.running = false
 	}
 	// Cancel the base context to signal running jobs to stop
@@ -2853,9 +2866,7 @@ func (c *Cron) ActiveWorkflows() []WorkflowExecution {
 	if !c.running {
 		result := make([]WorkflowExecution, 0, len(c.activeExecutions))
 		for _, exec := range c.activeExecutions {
-			cp := *exec
-			cp.Results = maps.Clone(exec.Results)
-			result = append(result, cp)
+			result = append(result, *exec.clone())
 		}
 		return result
 	}

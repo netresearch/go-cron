@@ -91,8 +91,10 @@ const (
 	ResultSuccess
 	// ResultFailure means the job failed (returned an error or panicked).
 	ResultFailure
-	// ResultSkipped means the job was skipped because its trigger condition was not met.
+	// ResultSkipped means the workflow skipped the job or could no longer dispatch it.
 	ResultSkipped
+	// ResultCanceled means the scheduler stopped tracking a dispatched job before receiving its outcome.
+	ResultCanceled
 )
 
 // String returns the human-readable name for the job result.
@@ -106,6 +108,8 @@ func (r JobResult) String() string {
 		return "Failure"
 	case ResultSkipped:
 		return "Skipped"
+	case ResultCanceled:
+		return "Canceled"
 	default:
 		return fmt.Sprintf("JobResult(%d)", int(r))
 	}
@@ -114,7 +118,7 @@ func (r JobResult) String() string {
 // IsTerminal reports whether the result represents a final state.
 func (r JobResult) IsTerminal() bool {
 	switch r {
-	case ResultSuccess, ResultFailure, ResultSkipped:
+	case ResultSuccess, ResultFailure, ResultSkipped, ResultCanceled:
 		return true
 	default:
 		return false
@@ -134,6 +138,11 @@ type WorkflowExecution struct {
 	RootID    EntryID
 	StartTime time.Time
 	Results   map[EntryID]JobResult
+}
+
+type activeWorkflow struct {
+	*WorkflowExecution
+	inFlight map[EntryID]bool
 }
 
 // clone returns a deep copy of the execution, safe to return to callers
