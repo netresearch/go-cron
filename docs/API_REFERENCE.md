@@ -1535,7 +1535,8 @@ const (
     ResultPending JobResult = iota // Job has not yet completed
     ResultSuccess                   // Job completed without error
     ResultFailure                   // Job failed (error or panic)
-    ResultSkipped                   // Job was skipped (condition not met)
+    ResultSkipped                   // Job was skipped or became unreachable
+    ResultCanceled                  // Scheduler stopped before it received a dispatched job's outcome
 )
 ```
 
@@ -1547,7 +1548,7 @@ JobResult represents the outcome of a job within a workflow execution.
 func (r JobResult) String() string
 ```
 
-String returns the human-readable name (`"Pending"`, `"Success"`, `"Failure"`, `"Skipped"`).
+String returns the human-readable name (`"Pending"`, `"Success"`, `"Failure"`, `"Skipped"`, `"Canceled"`).
 
 #### func (JobResult) IsTerminal
 
@@ -1556,7 +1557,9 @@ func (r JobResult) IsTerminal() bool
 ```
 
 IsTerminal reports whether the result represents a final state. Returns true for
-`ResultSuccess`, `ResultFailure`, and `ResultSkipped`; false for `ResultPending`.
+`ResultSuccess`, `ResultFailure`, `ResultSkipped`, and `ResultCanceled`.
+On shutdown the scheduler retains recorded results and skips undispatched steps.
+A canceled result describes workflow tracking even if the underlying job later returns successfully.
 
 ---
 

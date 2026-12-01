@@ -62,6 +62,7 @@ func TestJobResult_String(t *testing.T) {
 		{ResultSuccess, "Success"},
 		{ResultFailure, "Failure"},
 		{ResultSkipped, "Skipped"},
+		{ResultCanceled, "Canceled"},
 		{JobResult(99), "JobResult(99)"},
 	}
 	for _, tt := range tests {
@@ -82,6 +83,7 @@ func TestJobResult_IsTerminal(t *testing.T) {
 		{ResultSuccess, true},
 		{ResultFailure, true},
 		{ResultSkipped, true},
+		{ResultCanceled, true},
 		{JobResult(99), false},
 	}
 	for _, tt := range tests {
@@ -1664,34 +1666,23 @@ func TestWorkflow_StatusAndActiveNotRunning(t *testing.T) {
 		t.Fatal("timeout waiting for job to start")
 	}
 
-	// Stop the scheduler while root is still running.
-	// This leaves the execution in activeExecutions.
+	root := c.EntryByName("root").ID
+	child := c.EntryByName("child").ID
+	id := c.ActiveWorkflows()[0].ID
 	ctx := c.Stop()
-	close(jobRelease) // unblock root so it finishes
+	close(jobRelease)
 	<-ctx.Done()
-
-	// Now c.running == false, activeExecutions should have the execution.
-	active := c.ActiveWorkflows()
-	if len(active) == 0 {
-		t.Fatal("expected at least one active workflow after stop")
+	if len(c.ActiveWorkflows()) != 0 {
+		t.Fatal("stopped workflow still active")
 	}
-
-	// Verify deep copy — mutating returned slice must not affect internals.
-	active[0].Results[EntryID(9999)] = ResultFailure
-	active2 := c.ActiveWorkflows()
-	if _, ok := active2[0].Results[EntryID(9999)]; ok {
-		t.Error("ActiveWorkflows (not-running) returned shared mutable state")
-	}
-
-	// WorkflowStatus should find the active execution.
-	status := c.WorkflowStatus(active2[0].ID)
-	if status == nil {
-		t.Fatal("WorkflowStatus returned nil for active execution")
+	status := c.WorkflowStatus(id)
+	if status == nil || !status.IsComplete() || status.Results[root] != ResultCanceled || status.Results[child] != ResultSkipped {
+		t.Fatalf("unexpected stopped workflow: %+v", status)
 	}
 
 	// Verify deep copy.
 	status.Results[EntryID(8888)] = ResultFailure
-	status2 := c.WorkflowStatus(active2[0].ID)
+	status2 := c.WorkflowStatus(id)
 	if _, ok := status2.Results[EntryID(8888)]; ok {
 		t.Error("WorkflowStatus (not-running) returned shared mutable state")
 	}
