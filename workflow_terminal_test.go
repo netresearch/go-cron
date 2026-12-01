@@ -89,6 +89,10 @@ func TestWorkflowRunOnceTerminalResults(t *testing.T) {
 	root, _ := c.AddFunc("@triggered", func() {}, WithRunOnce())
 	child, _ := c.AddFunc("@triggered", func() {})
 	cleanup, _ := c.AddFunc("@triggered", func() {})
+	afterCleanup, _ := c.AddFunc("@triggered", func() {})
+	if err := c.AddDependency(afterCleanup, cleanup, OnSuccess); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.AddDependency(cleanup, child, OnSkipped); err != nil {
 		t.Fatal(err)
 	}
@@ -102,10 +106,48 @@ func TestWorkflowRunOnceTerminalResults(t *testing.T) {
 	}
 	select {
 	case r := <-done:
-		if r[root] != ResultSuccess || r[child] != ResultSkipped || r[cleanup] != ResultSuccess {
+		if r[root] != ResultSuccess || r[child] != ResultSkipped || r[cleanup] != ResultSuccess || r[afterCleanup] != ResultSuccess {
 			t.Errorf("unexpected results %v", r)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("run-once workflow never completed")
+	}
+}
+
+func TestWorkflowNewEdgeWaitsForNextExecution(t *testing.T) {
+	done := make(chan map[EntryID]JobResult, 1)
+	c := New(WithObservability(ObservabilityHooks{OnWorkflowComplete: func(_ string, _ EntryID, r map[EntryID]JobResult) { done <- r }}))
+	release := make(chan struct{})
+	root, _ := c.AddFunc("@triggered", func() { <-release })
+	child, _ := c.AddFunc("@triggered", func() {})
+	later, _ := c.AddFunc("@triggered", func() {})
+	if err := c.AddDependency(child, root, OnSuccess); err != nil {
+		t.Fatal(err)
+	}
+	c.Start()
+	defer c.Stop()
+	if err := c.TriggerEntry(root); err != nil {
+		t.Fatal(err)
+	}
+	err := c.AddDependency(later, root, OnSuccess)
+	close(release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wantLater := range []bool{false, true} {
+		if wantLater {
+			if err := c.TriggerEntry(root); err != nil {
+				t.Fatal(err)
+			}
+		}
+		select {
+		case r := <-done:
+			result, ok := r[later]
+			if r[root] != ResultSuccess || r[child] != ResultSuccess || ok != wantLater || (ok && result != ResultSuccess) {
+				t.Fatalf("unexpected workflow results %v", r)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("workflow did not finish")
+		}
 	}
 }

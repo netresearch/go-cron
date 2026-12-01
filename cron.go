@@ -2873,9 +2873,6 @@ func (c *Cron) WorkflowStatus(executionID string) *WorkflowExecution {
 	c.runningMu.Lock()
 	defer c.runningMu.Unlock()
 	if !c.running {
-		if exec, ok := c.activeExecutions[executionID]; ok {
-			return exec.clone()
-		}
 		for _, exec := range c.completedExecutions {
 			if exec.ID == executionID {
 				return exec.clone()
@@ -2894,11 +2891,8 @@ func (c *Cron) ActiveWorkflows() []WorkflowExecution {
 	c.runningMu.Lock()
 	defer c.runningMu.Unlock()
 	if !c.running {
-		result := make([]WorkflowExecution, 0, len(c.activeExecutions))
-		for _, exec := range c.activeExecutions {
-			result = append(result, *exec.clone())
-		}
-		return result
+		// Stop archives every active execution before releasing runningMu.
+		return []WorkflowExecution{}
 	}
 	replyChan := make(chan []WorkflowExecution, 1)
 	c.queryActiveWorkflows <- replyChan
