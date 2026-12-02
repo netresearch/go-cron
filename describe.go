@@ -381,7 +381,7 @@ func (p Parser) describeDays(d *describer, domField, dowField string, hd, hw has
 	}
 	var days, nth []string
 	if dowSet {
-		days, nth = wd.runWords(wd.vals), nthDays(dowNth)
+		days, nth = wd.runWords(wd.vals), nthDays(dowNth, wd.vals)
 	}
 	d.dayName = len(days)+len(nth) > 0 // a fixed day is not a named day (D7)
 	dowWords := dowItems(days, nth, or)
@@ -485,13 +485,17 @@ func splitItems(field string, special *regexp.Regexp) (plain, matched []string) 
 var nthNames = []string{"", "first", "second", "third", "fourth", "fifth"}
 
 // nthDays names "#" items, "third Friday" or "last Friday", once each, in
-// written order (X1).
-func nthDays(items []string) []string {
+// written order (X1). An item whose day the plain days already name runs on
+// none they miss, so it drops out: "SAT,SAT#4" is every Saturday.
+func nthDays(items []string, plain []uint) []string {
 	var out []string
 	for _, it := range items {
 		day, n, _ := strings.Cut(it, "#")
 		// The spec parsed, so the day and the occurrence are valid.
 		v, _ := parseIntOrName(day, dow.names)
+		if slices.ContainsFunc(plain, func(p uint) bool { return p%7 == v%7 }) {
+			continue
+		}
 		word := "last"
 		if !strings.EqualFold(n, "L") {
 			i, _ := mustParseInt(n)

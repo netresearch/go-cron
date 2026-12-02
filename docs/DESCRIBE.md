@@ -178,7 +178,7 @@ which form a spec gets. Each has an ID, which the grammar cites.
 
 | ID | Rule |
 |---|---|
-| X1 | "the last day of the month", "the last weekday of the month", "the weekday nearest the 15th", "the third Friday", "the last Friday" |
+| X1 | "the last day of the month", "the last weekday of the month", "the weekday nearest the 15th", "the third Friday", "the last Friday". A counted day of the week that the list also names plainly drops out, as that day runs every week: `SAT,SAT#4` reads "on Saturday" |
 | X2 | `L-n`: "N days before the last day of the month", with no "on" |
 | X3 | A mixed list follows D2: the ordinals and the last day share one "the" ("the 1st, 15th, and last day of the month"). An item of another kind keeps its own words ("the weekday nearest the 15th and the last day of the month"). Items read in the order of the days they name, with the days before the last day at the end, closest first. A list starting with one takes no "on" |
 | X4 | Both day fields join as D5; an ORed item takes "any" ("any Monday and any last Friday"), beside a fixed day too ("any Monday and a fixed day of the week"). "a fixed" itself takes none |
