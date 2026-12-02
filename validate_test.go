@@ -1389,6 +1389,8 @@ func TestAnalyzeSpecNoRunAhead(t *testing.T) {
 		{spec: "CRON_TZ=America/New_York 30 2 8-14 3 SUN", options: DSTSkip, want: left},                                  // the change day itself
 		{spec: "0 0 29 2 SUN", from: time.Date(2088, time.March, 1, 0, 0, 0, 0, time.UTC), want: later(2128, 5, "years")}, // 2100 is not a leap year
 		{spec: "0 0 1 1 * 2026,3000", want: later(3000, 5, "years")},
+		{spec: "0 0 29 2 * 2027,2900,2904", want: later(2904, 5, "years")}, // 2900 is not a leap year
+		{spec: "CRON_TZ=America/New_York 30 2 8 3 SUN 2030-102029", options: DSTSkip, want: left},
 		{spec: "0 0 H(29-31) 2 *", want: keyNever}, // the key picks a day after the 29th
 		{spec: "0 0 30 2 *", want: ""},             // never runs: that warning only
 		{spec: "0 0 * * *", want: ""},
@@ -1420,6 +1422,17 @@ func TestAnalyzeSpecNoRunAhead(t *testing.T) {
 	}
 }
 
+// TestAnalyzeSpecNoRunAheadBounded checks that the search past Next's limit
+// stays fast over a wide range of written years, none of which runs.
+func TestAnalyzeSpecNoRunAheadBounded(t *testing.T) {
+	p := NewParser(Minute | Hour | Dom | Month | Dow | YearOptional | Descriptor | DSTSkip)
+	start := time.Now()
+	r := p.AnalyzeSpec("CRON_TZ=America/New_York 30 2 8-14 3 SUN 2030-102029")
+	if elapsed := time.Since(start); !slices.Contains(r.Warnings, "no run left - it matches no time from now on") || elapsed > time.Second {
+		t.Errorf("warnings %q in %v, want no run left within a second", r.Warnings, elapsed)
+	}
+}
+
 // TestAnalyzeSpecWrappedHours checks the warning for an hour range that wraps
 // past midnight on a restricted day, and that its two schedules run the
 // spec's evening runs on its days and its morning runs on the day after.
@@ -1446,6 +1459,7 @@ func TestAnalyzeSpecWrappedHours(t *testing.T) {
 		{"0 22-1,20-3 * * 5", fmt.Sprintf(fri, "22-1 and 20-3", "hours 0, 1, 2, and 3 run")},
 		{"0 0,22-2/3 * * 5", fmt.Sprintf(fri, "22-2/3", "hour 1 runs")}, // hour 0 is its own item
 		{"0 22-2 * * SUN-SAT/2", fmt.Sprintf(days, "22-2", "hours 0, 1, and 2 run") + `. For each night into the next day, use two schedules: "0 22,23 * * SUN-SAT/2" and "0 0-2 * * 0,1,3,5"`},
+		{"0 22-2 * * +5", fmt.Sprintf(fri, "22-2", "hours 0, 1, and 2 run") + `. For Friday night into Saturday, use two schedules: "0 22,23 * * +5" and "0 0-2 * * 6"`},
 		{"0 22-2 * * THU", "hours 22-2 wrap past midnight, but the day applies to each run: hours 0, 1, and 2 run on Thursday, not Friday" + `. For Thursday night into Friday, use two schedules: "0 22,23 * * THU" and "0 0-2 * * 5"`},
 		{"0 +22-2 * * 5", fmt.Sprintf(fri, "+22-2", "hours 0, 1, and 2 run") + `. For Friday night into Saturday, use two schedules: "0 22,23 * * 5" and "0 0-2 * * 6"`},
 		{"0 22-2 * * *", ""},
@@ -1540,6 +1554,7 @@ func TestAnalyzeSpecWrappedHoursDowOrDom(t *testing.T) {
 		{or, "0 22-2 1-15 * 5", days},
 		{or, "0 22-2 * * 5", "hours 22-2 wrap past midnight, but the day applies to each run: hours 0, 1, and 2 run on Friday, not Saturday" + `. For Friday night into Saturday, use two schedules: "0 22,23 * * 5" and "0 0-2 * * 6"`},
 		{step, "0 22-2 */2 * FRI", days},
+		{step, "0 22-2 1-31 * */2", days}, // the advice would OR the days
 	}
 	for _, tt := range tests {
 		t.Run(tt.spec, func(t *testing.T) { checkWrapWarning(t, tt.p, tt.spec, tt.want) })

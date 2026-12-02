@@ -287,8 +287,7 @@ func (r *SpecAnalysis) checkNoRunAhead(now time.Time) {
 		return
 	}
 	span := s.searchSpan()
-	if next := firstRunAfter(s, now); !next.IsZero() {
-		y := next.In(s.scheduleLocation(now)).Year()
+	if y, ok := nextRunYear(s, now); ok {
 		unit := years.name + "s"
 		if span == 1 {
 			unit = years.name
@@ -299,24 +298,42 @@ func (r *SpecAnalysis) checkNoRunAhead(now time.Time) {
 	r.Warnings = append(r.Warnings, "no run left - it matches no time from now on")
 }
 
-// firstRunAfter returns the first run of s after t, or zero if it has none.
-// Next searches 400 years at a time, over which the calendar and the time
-// zone rules repeat, and then from the next written year past them.
-func firstRunAfter(s *SpecSchedule, t time.Time) time.Time {
-	w, loc := *s, s.scheduleLocation(t)
+// nextRunYear returns the year of the first run of s after now, as Next
+// finds it with a limit as large as needed. Next searches the next 400 years.
+// Past them a zone's listed transitions are over, and the calendar and the
+// zone's yearly rule repeat every 400 years: Next searches the 400 after them
+// with any year, and a later written year runs when its year in those 400
+// does, each asked once.
+func nextRunYear(s *SpecSchedule, now time.Time) (int, bool) {
+	w, loc := *s, s.scheduleLocation(now)
 	w.MaxSearchYears = 400
-	for {
-		next, end, later := w.Next(t), t.In(loc).Year()+w.MaxSearchYears, 0
-		for y := range s.Year {
-			if y > end && (later == 0 || y < later) {
-				later = y
-			}
-		}
-		if !next.IsZero() || later == 0 {
-			return next
-		}
-		t = time.Date(later, time.January, 1, 0, 0, 0, 0, loc).Add(-time.Second)
+	if next := w.Next(now); !next.IsZero() {
+		return next.In(loc).Year(), true
 	}
+	end := now.In(loc).Year() + 400
+	w.Year = nil
+	next := w.Next(time.Date(end+1, time.January, 1, 0, 0, 0, 0, loc).Add(-time.Second))
+	if next.IsZero() || s.Year == nil {
+		return next.In(loc).Year(), !next.IsZero()
+	}
+	w.MaxSearchYears = 1
+	first, runs := 0, map[int]bool{}
+	for y := range s.Year {
+		if y <= end || first != 0 && y >= first {
+			continue
+		}
+		cycle := end + 1 + (y-end-1)%400
+		ok, asked := runs[cycle]
+		if !asked {
+			next := w.Next(time.Date(cycle, time.January, 1, 0, 0, 0, 0, loc).Add(-time.Second))
+			ok = !next.IsZero() && next.In(loc).Year() == cycle
+			runs[cycle] = ok
+		}
+		if ok {
+			first = y
+		}
+	}
+	return first, first != 0
 }
 
 // analyzeSpec extracts metadata from the spec string.
@@ -534,8 +551,7 @@ func wrapAdvice(spec string, p Parser, s *SpecSchedule, morning uint64) (evening
 	hour, okHour := at[Hour]
 	day, okDay := at[Dow]
 	if !okHour || !okDay || strings.ContainsAny(fields[hour], ",H") || containsHashExpr(fields[day:day+1]) ||
-		s.Dom&allDom != allDom || s.Month&allMonths != allMonths || len(s.Year) > 0 ||
-		len(s.DowConstraints) > 0 || s.Hour&^morning == 0 {
+		!everyDate(s) || s.Hour&^morning == 0 {
 		return "", "", false
 	}
 	dows := NormalizeDOW(s.Dow) & allDow
@@ -550,6 +566,15 @@ func wrapAdvice(spec string, p Parser, s *SpecSchedule, morning uint64) (evening
 		suffix = " " + year
 	}
 	return prefix + strings.Join(a, " ") + suffix, prefix + strings.Join(b, " ") + suffix, true
+}
+
+// everyDate reports a schedule that runs on every day of the month, every
+// month and every year, with the days of the week ANDed and without L, W or #.
+// Under DowOrDom a day of the month written without a star ("1-31" beside
+// "*/2" with StepWildcard) would OR with the advised day list.
+func everyDate(s *SpecSchedule) bool {
+	return s.Dom&allDom == allDom && s.Month&allMonths == allMonths && len(s.Year) == 0 &&
+		len(s.DowConstraints) == 0 && (!s.DowOrDom || s.Dom&starBit != 0)
 }
 
 // bitsField writes the values 0 to last set in bits as a field, with three or
@@ -582,8 +607,8 @@ func dowValue(s string) (uint, bool) {
 	if v, ok := dow.names[strings.ToLower(s)]; ok {
 		return v, true
 	}
-	v, err := strconv.ParseUint(s, 10, 8)
-	return uint(v), err == nil && v <= 7
+	v, err := mustParseInt(s)
+	return v, err == nil && v <= 7
 }
 
 // hourValues returns the hours set in bits, in order.
