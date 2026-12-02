@@ -278,16 +278,17 @@ type describer struct {
 // day none of the written months and years has ("0 0 30 2 *", "0 0 29 2 *
 // 2027", "0 0 31W 4 *"), or a day that cannot be the counted day of the week
 // ("0 0 1 * MON#2"). With H in a date field it asks this of every set of values
-// a key can pick, up to maxHashWalk: "0 0 H(30-31) 2 *" never runs for any key,
-// while "0 0 H(29-31) 2 *" runs for some. It reads the calendar, not Next, which looks only some
-// years ahead: "0 0 * 2 MON#5" next runs in 2044.
+// a key can pick, up to maxHashWalk, or maxDayWalk with the kinds of year:
+// "0 0 H(30-31) 2 *" never runs for any key, while "0 0 H(29-31) 2 *" runs for
+// some. It reads the calendar, not Next, which looks only some years ahead:
+// "0 0 * 2 MON#5" next runs in 2044.
 func (p Parser) dayMissing(sch Schedule, fields []string) bool {
 	s, ok := sch.(*SpecSchedule)
 	if !ok || len(s.Year)+len(s.DomConstraints)+len(s.DowConstraints) == 0 {
 		return p.noKeyFindsDay(sch, fields)
 	}
 	years := calendarYears(s.Year)
-	return !p.anyPick(s, fields, func(pick *SpecSchedule) bool { return dayInYears(pick, years) })
+	return !p.anyPick(s, fields, maxDayWalk/uint64(len(years)), func(pick *SpecSchedule) bool { return dayInYears(pick, years) })
 }
 
 // dayInYears reports whether s matches a day in any of years.
@@ -345,7 +346,7 @@ func (p Parser) noKeyFindsDay(sch Schedule, fields []string) bool {
 	if !ok {
 		return false
 	}
-	return !p.anyPick(s, fields, func(pick *SpecSchedule) bool {
+	return !p.anyPick(s, fields, maxHashWalk, func(pick *SpecSchedule) bool {
 		return !dayNeverMatches(pick.Dom, pick.Month, pick.Dow, pick.DomConstraints, p.options&DowOrDom != 0)
 	})
 }

@@ -991,6 +991,18 @@ func TestDayStepCountsWrittenMonths(t *testing.T) {
 	}
 }
 
+// TestDayMissingBoundsTheWalk checks that the never-runs check walks at most
+// maxDayWalk pairs of a hash value and a kind of year: this spec's H items
+// repeat over 5,005 hash values, each read over the 14 kinds of year.
+func TestDayMissingBoundsTheWalk(t *testing.T) {
+	p := MustNewParser(Minute | Hour | Dom | Month | Dow | Hash | DowNth)
+	start := time.Now()
+	got, err := p.WithHashKey("key").DescribeSpec("0 0 H(8-31)/5,H(8-31)/7,H(8-31)/11,H(8-31)/13 * MON#1")
+	if elapsed := time.Since(start); err != nil || got != "never runs" || elapsed > time.Second {
+		t.Errorf("got %q, %v in %v, want \"never runs\" within a second", got, err, elapsed)
+	}
+}
+
 // TestDayRunsPastTheWalk checks the count past maxHashWalk: the day and the
 // month count each on its own, so it covers every length the month can pick.
 func TestDayRunsPastTheWalk(t *testing.T) {
