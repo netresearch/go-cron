@@ -275,8 +275,8 @@ func (r *SpecAnalysis) checkNeverRuns() {
 // checkNoRunAhead warns about a spec with no run within the years Next
 // searches after now, when its description is not "never runs". The values
 // the hash key picks can still miss every date ("0 0 H(29-31) 2 *" with a key
-// that picks the 30th). Otherwise the dates past the search decide: the year
-// of the next run, or none.
+// that picks the 30th). Otherwise Next, searching on past its limit, decides:
+// the year of the next run, or none.
 func (r *SpecAnalysis) checkNoRunAhead(now time.Time) {
 	s, ok := r.Schedule.(*SpecSchedule)
 	if !ok || !r.NextRun.IsZero() || r.Description == neverRuns {
@@ -287,7 +287,8 @@ func (r *SpecAnalysis) checkNoRunAhead(now time.Time) {
 		return
 	}
 	span := s.searchSpan()
-	if y, ok := firstYearAfter(s, now.In(s.Location).Year()+span); ok {
+	if next := firstRunAfter(s, now); !next.IsZero() {
+		y := next.In(s.scheduleLocation(now)).Year()
 		unit := years.name + "s"
 		if span == 1 {
 			unit = years.name
@@ -298,32 +299,24 @@ func (r *SpecAnalysis) checkNoRunAhead(now time.Time) {
 	r.Warnings = append(r.Warnings, "no run left - it matches no time from now on")
 }
 
-// firstYearAfter returns the first year after last in which s matches a day:
-// among the written years, or among the next 28 years when none is written,
-// which hold every kind of year (calendarYears).
-func firstYearAfter(s *SpecSchedule, last int) (int, bool) {
-	var years []int
-	if s.Year == nil {
-		for y := last + 1; y <= last+28; y++ {
-			years = append(years, y)
-		}
-	}
-	for y := range s.Year {
-		if y > last {
-			years = append(years, y)
-		}
-	}
-	slices.Sort(years)
-	seen := map[int]bool{}
-	for _, y := range years {
-		if k := yearKind(y); !seen[k] {
-			seen[k] = true
-			if dayInYears(s, []int{y}) {
-				return y, true
+// firstRunAfter returns the first run of s after t, or zero if it has none.
+// Next searches 400 years at a time, over which the calendar and the time
+// zone rules repeat, and then from the next written year past them.
+func firstRunAfter(s *SpecSchedule, t time.Time) time.Time {
+	w, loc := *s, s.scheduleLocation(t)
+	w.MaxSearchYears = 400
+	for {
+		next, end, later := w.Next(t), t.In(loc).Year()+w.MaxSearchYears, 0
+		for y := range s.Year {
+			if y > end && (later == 0 || y < later) {
+				later = y
 			}
 		}
+		if !next.IsZero() || later == 0 {
+			return next
+		}
+		t = time.Date(later, time.January, 1, 0, 0, 0, 0, loc).Add(-time.Second)
 	}
-	return 0, false
 }
 
 // analyzeSpec extracts metadata from the spec string.
