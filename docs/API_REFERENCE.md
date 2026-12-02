@@ -984,6 +984,10 @@ func (c *Cron) Start()
 ```
 
 Start the cron scheduler in its own goroutine, or no-op if already started.
+After a stop, both `Start()` and `Run()` give retained entries fresh job
+contexts derived from the configured parent context. Parent values, deadlines,
+and cancellation still apply. Jobs still finishing from the previous run keep
+their original, canceled contexts.
 
 #### func (*Cron) Run
 
@@ -999,13 +1003,15 @@ Run the cron scheduler in the current goroutine (blocking), or no-op if already 
 func (c *Cron) Stop() context.Context
 ```
 
-Stop stops the cron scheduler if it is running; otherwise it does nothing.
-A context is returned so the caller can wait for running jobs to complete.
+Stop stops scheduling and cancels the current run's job contexts. The returned
+context is done once all jobs from that run have returned. You can restart the
+scheduler before then. Jobs started by the new run do not extend the earlier
+stop's wait.
 
 **Example:**
 ```go
 ctx := c.Stop()
-<-ctx.Done() // Wait for all jobs to finish
+<-ctx.Done() // Wait for jobs from the stopped run to finish
 ```
 
 #### func (*Cron) StopAndWait
