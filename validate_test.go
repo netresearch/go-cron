@@ -4,6 +4,7 @@
 package cron
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -1366,6 +1367,7 @@ func TestAnalyzeSpecNoRunAhead(t *testing.T) {
 		spec    string
 		years   int // WithMaxSearchYears, 0 for the default
 		options ParseOption
+		from    time.Time // the time to search from, zero for now
 		want    string
 	}{
 		{spec: "0 0 1 1 * 2020", want: left},
@@ -1382,8 +1384,13 @@ func TestAnalyzeSpecNoRunAhead(t *testing.T) {
 		{spec: "0 0 * 2 MON#5", years: 20, want: ""},
 		{spec: "CRON_TZ=Asia/Tokyo 0 0 1 1 * 2026", want: left},
 		{spec: "CRON_TZ=America/New_York 30 2 9 3 * 2031", options: DSTSkip, want: left}, // 2:30 is skipped that day
-		{spec: "0 0 H(29-31) 2 *", want: keyNever},                                       // the key picks a day after the 29th
-		{spec: "0 0 30 2 *", want: ""},                                                   // never runs: that warning only
+		{spec: "CRON_TZ=America/New_York 30 2 8 3 * 2037", options: DSTSkip, want: left}, // the same, past the search
+		{spec: "CRON_TZ=America/New_York 30 2 8 3 * 2037,2038", options: DSTSkip, want: later(2038, 5, "years")},
+		{spec: "CRON_TZ=America/New_York 30 2 8-14 3 SUN", options: DSTSkip, want: left},                                  // the change day itself
+		{spec: "0 0 29 2 SUN", from: time.Date(2088, time.March, 1, 0, 0, 0, 0, time.UTC), want: later(2128, 5, "years")}, // 2100 is not a leap year
+		{spec: "0 0 1 1 * 2026,3000", want: later(3000, 5, "years")},
+		{spec: "0 0 H(29-31) 2 *", want: keyNever}, // the key picks a day after the 29th
+		{spec: "0 0 30 2 *", want: ""},             // never runs: that warning only
 		{spec: "0 0 * * *", want: ""},
 		{spec: "@every 1h", want: ""},
 	}
@@ -1398,9 +1405,10 @@ func TestAnalyzeSpecNoRunAhead(t *testing.T) {
 			if !r.Valid {
 				t.Fatalf("invalid: %v", r.Error)
 			}
+			at := cmp.Or(tt.from, now)
 			r.Warnings = nil
-			r.NextRun = r.Schedule.Next(now)
-			r.checkNoRunAhead(now)
+			r.NextRun = r.Schedule.Next(at)
+			r.checkNoRunAhead(at)
 			var want []string
 			if tt.want != "" {
 				want = []string{tt.want}
