@@ -266,10 +266,15 @@ func (r *SpecAnalysis) checkNeverRuns() {
 		return
 	}
 	w := neverRunsWarning
-	if containsHashExpr([]string{r.Fields["day_of_month"], r.Fields[unitMonth], r.Fields["day_of_week"]}) {
+	if r.hashInDates() {
 		w += ", for any hash key"
 	}
 	r.Warnings = append(r.Warnings, w)
+}
+
+// hashInDates reports an H in the day-of-month, month or day-of-week field.
+func (r *SpecAnalysis) hashInDates() bool {
+	return containsHashExpr([]string{r.Fields["day_of_month"], r.Fields[unitMonth], r.Fields["day_of_week"]})
 }
 
 // checkNoRunAhead warns about a spec with no run within the years Next
@@ -283,7 +288,13 @@ func (r *SpecAnalysis) checkNoRunAhead(now time.Time) {
 		return
 	}
 	if !dayInYears(s, calendarYears(s.Year)) {
-		r.Warnings = append(r.Warnings, neverRunsWarning+", for this hash key")
+		// Without a description (a cached spec whose zone no longer loads)
+		// a spec without H gets here too.
+		w := neverRunsWarning
+		if r.hashInDates() {
+			w += ", for this hash key"
+		}
+		r.Warnings = append(r.Warnings, w)
 		return
 	}
 	span := s.searchSpan()

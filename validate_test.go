@@ -1433,6 +1433,21 @@ func TestAnalyzeSpecNoRunAheadBounded(t *testing.T) {
 	}
 }
 
+// A cached spec whose zone no longer loads has no description, so the
+// no-run-ahead check finds it never runs; without H that is for any key.
+func TestAnalyzeSpecCachedZoneGoneNeverRuns(t *testing.T) {
+	const spec = "CRON_TZ=Gone/Zone 0 0 30 2 *"
+	p := NewParser(Minute | Hour | Dom | Month | Dow | Descriptor).WithCache()
+	sch, err := p.Parse("0 0 30 2 *")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.cache.Store(p.cacheKey(spec), cacheEntry{schedule: sch})
+	if r := p.AnalyzeSpec(spec); !slices.Equal(r.Warnings, []string{neverRunsWarning}) {
+		t.Errorf("warnings %q, want %q", r.Warnings, neverRunsWarning)
+	}
+}
+
 // TestAnalyzeSpecWrappedHours checks the warning for an hour range that wraps
 // past midnight on a restricted day, and that its two schedules run the
 // spec's evening runs on its days and its morning runs on the day after.
