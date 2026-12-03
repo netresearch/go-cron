@@ -1,4 +1,4 @@
-module github.com/netresearch/go-cron
+module github.com/lufox-digital/go-cron
 
 go 1.26
 

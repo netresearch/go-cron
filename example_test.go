@@ -9,7 +9,7 @@ import (
 	"log"
 	"time"
 
-	cron "github.com/netresearch/go-cron"
+	cron "github.com/lufox-digital/go-cron"
 )
 
 // This example demonstrates basic cron usage.

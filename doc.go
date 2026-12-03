@@ -14,7 +14,7 @@ To download the package, run:
 
 Import it in your program as:
 
-	import "github.com/netresearch/go-cron"
+	import "github.com/lufox-digital/go-cron"
 
 It requires Go 1.26 or later.
 
@@ -761,7 +761,7 @@ backward compatibility. To migrate:
 	import "github.com/robfig/cron/v3"
 
 	// After
-	import "github.com/netresearch/go-cron"
+	import "github.com/lufox-digital/go-cron"
 
 New features available after migration:
   - RetryWithBackoff: Automatic retry with exponential backoff
