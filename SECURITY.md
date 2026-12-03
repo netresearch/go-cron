@@ -73,12 +73,12 @@ verifying the signature and then the checksums establishes the whole set. There
 is no separate signature per SBOM — the chain is what carries the trust.
 
 ```bash
-gh release download v0.15.1 --repo netresearch/go-cron
+gh release download v0.15.1 --repo lufox-digital/go-cron
 
 # 1. The checksum file is the one signed artifact.
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp "^https://github\.com/netresearch/\.github/\.github/workflows/golib-create-release\.yml@" \
+  --certificate-identity-regexp "^https://github\.com/(netresearch|lufox-digital)/\.github/\.github/workflows/golib-create-release\.yml@" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   checksums.txt
 
@@ -94,8 +94,8 @@ Build provenance is available independently of the signature:
 
 ```bash
 gh attestation verify checksums.txt \
-  --owner netresearch \
-  --signer-workflow netresearch/.github/.github/workflows/golib-create-release.yml
+  --owner lufox-digital \
+  --signer-workflow lufox-digital/.github/.github/workflows/golib-create-release.yml
 ```
 
 ## Security Considerations for Users

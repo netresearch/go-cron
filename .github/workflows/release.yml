@@ -15,7 +15,7 @@ permissions: {}
 
 jobs:
   create:
-    uses: netresearch/.github/.github/workflows/golib-create-release.yml@main
+    uses: lufox-digital/.github/.github/workflows/golib-create-release.yml@main
     with:
       tag: ${{ inputs.tag || '' }}
       # Publish directly, like the app repos' release-go-app.yml — one shared
