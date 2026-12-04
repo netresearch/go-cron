@@ -78,7 +78,7 @@ gh release download v0.15.1 --repo lufox-digital/go-cron
 # 1. The checksum file is the one signed artifact.
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp "^https://github\.com/(netresearch|lufox-digital)/\.github/\.github/workflows/golib-create-release\.yml@" \
+  --certificate-identity-regexp "^https://github\.com/lufox-digital/\.github/\.github/workflows/golib-create-release\.yml@" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
   checksums.txt
 
@@ -97,6 +97,8 @@ gh attestation verify checksums.txt \
   --owner lufox-digital \
   --signer-workflow lufox-digital/.github/.github/workflows/golib-create-release.yml
 ```
+
+Releases published before the organisation rename (2026-12-04) are signed with the old identity `https://github.com/netresearch/…`. Do not widen the identity patterns above to the old name: `netresearch` is now another organisation. Verify such a release with `gh attestation verify <file> --owner netresearch --format json` and check that `.[].verificationResult.signature.certificate.sourceRepositoryOwnerIdentifier` is `151247`, the immutable ID of our organisation (path derived from the sigstore-go source, not yet tried on a real release).
 
 ## Security Considerations for Users
 
