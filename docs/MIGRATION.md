@@ -1,6 +1,6 @@
 # Migrating from robfig/cron
 
-This guide helps you migrate from [robfig/cron](https://github.com/robfig/cron) v3 to [netresearch/go-cron](https://github.com/netresearch/go-cron).
+This guide helps you migrate from [robfig/cron](https://github.com/robfig/cron) v3 to [netresearch/go-cron](https://github.com/lufox-digital/go-cron).
 For cron specs written for other schedulers, see [CRON_SPEC_MIGRATION.md](CRON_SPEC_MIGRATION.md).
 
 > [!WARNING]
@@ -488,6 +488,6 @@ c.AddFunc("CRON_TZ=UTC 0 6 * * *", myFunc)
 
 ## Getting Help
 
-- [GitHub Issues](https://github.com/netresearch/go-cron/issues)
+- [GitHub Issues](https://github.com/lufox-digital/go-cron/issues)
 - [API Reference](https://pkg.go.dev/github.com/netresearch/go-cron)
 - [CHANGELOG](../CHANGELOG.md)

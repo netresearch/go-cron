@@ -41,7 +41,7 @@ import cron "github.com/netresearch/go-cron"
 
 ### Who maintains this fork?
 
-[Netresearch](https://github.com/netresearch), a software development company based in Germany. We use this library in production and are committed to long-term maintenance.
+[Lufox](https://github.com/lufox-digital), a software development company based in Germany. We use this library in production and are committed to long-term maintenance.
 
 ### What Go versions are supported?
 
@@ -331,7 +331,7 @@ See [TESTING_GUIDE.md](TESTING_GUIDE.md) for comprehensive testing patterns.
 
 ### Where do I report bugs?
 
-[GitHub Issues](https://github.com/netresearch/go-cron/issues) — please include:
+[GitHub Issues](https://github.com/lufox-digital/go-cron/issues) — please include:
 - Go version (`go version`)
 - Library version
 - Minimal reproduction code
