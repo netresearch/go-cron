@@ -12,7 +12,7 @@ This project adheres to the [Contributor Covenant Code of Conduct](CODE_OF_CONDU
 
 Before creating a bug report:
 
-1. Check the [existing issues](https://github.com/netresearch/go-cron/issues) to avoid duplicates
+1. Check the [existing issues](https://github.com/lufox-digital/go-cron/issues) to avoid duplicates
 2. Ensure you're using the latest version
 3. Collect relevant information (Go version, OS, stack traces)
 
@@ -229,7 +229,7 @@ This library maintains backwards compatibility with `robfig/cron/v3`. When makin
 
 ## Questions?
 
-- Open a [discussion](https://github.com/netresearch/go-cron/discussions) for questions
+- Open a [discussion](https://github.com/lufox-digital/go-cron/discussions) for questions
 - Check existing issues for similar topics
 - Review the [documentation](https://pkg.go.dev/github.com/netresearch/go-cron)
 

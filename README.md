@@ -1,25 +1,25 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/netresearch/go-cron.svg)](https://pkg.go.dev/github.com/netresearch/go-cron)
-[![CI](https://github.com/netresearch/go-cron/actions/workflows/ci.yml/badge.svg)](https://github.com/netresearch/go-cron/actions/workflows/ci.yml)
+[![CI](https://github.com/lufox-digital/go-cron/actions/workflows/ci.yml/badge.svg)](https://github.com/lufox-digital/go-cron/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/netresearch/go-cron/graph/badge.svg)](https://codecov.io/gh/netresearch/go-cron)
-[![CodeQL](https://img.shields.io/github/actions/workflow/status/netresearch/go-cron/codeql.yml?label=CodeQL)](https://github.com/netresearch/go-cron/security/code-scanning)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/lufox-digital/go-cron/codeql.yml?label=CodeQL)](https://github.com/lufox-digital/go-cron/security/code-scanning)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/netresearch/go-cron/badge)](https://scorecard.dev/viewer/?uri=github.com/netresearch/go-cron)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/11696/badge)](https://www.bestpractices.dev/projects/11696)
-[![Go Version](https://img.shields.io/github/go-mod/go-version/netresearch/go-cron)](go.mod)
-[![Latest Release](https://img.shields.io/github/v/release/netresearch/go-cron)](https://github.com/netresearch/go-cron/releases)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/lufox-digital/go-cron)](go.mod)
+[![Latest Release](https://img.shields.io/github/v/release/lufox-digital/go-cron)](https://github.com/lufox-digital/go-cron/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 [![SLSA 3](https://slsa.dev/images/gh-badge-level3.svg)](https://slsa.dev)
 
 # go-cron
 
-[![Template Drift](https://github.com/netresearch/go-cron/actions/workflows/check-template-drift.yml/badge.svg)](https://github.com/netresearch/go-cron/actions/workflows/check-template-drift.yml)
-[![managed by netresearch/.github templates](https://img.shields.io/badge/template-netresearch%2F.github-2F99A4?logo=github)](https://github.com/netresearch/.github/tree/main/templates/go-app)
+[![Template Drift](https://github.com/lufox-digital/go-cron/actions/workflows/check-template-drift.yml/badge.svg)](https://github.com/lufox-digital/go-cron/actions/workflows/check-template-drift.yml)
+[![managed by netresearch/.github templates](https://img.shields.io/badge/template-netresearch%2F.github-2F99A4?logo=github)](https://github.com/lufox-digital/.github/tree/main/templates/go-app)
 
 A production-grade cron job scheduler for Go — drop-in replacement for [robfig/cron](https://github.com/robfig/cron) with runtime schedule updates, per-entry context, resilience middleware (retry, circuit breaker, rate limiting), and active maintenance.
 
 ## Why go-cron?
 
-[robfig/cron](https://github.com/robfig/cron) — the most widely used Go cron library — has been unmaintained since 2020, accumulating 50+ open PRs and several critical panic bugs. go-cron is the actively maintained successor, fixing those issues and adding features demanded by real-world users like [weaviate](https://github.com/weaviate/weaviate) and [ofelia](https://github.com/netresearch/ofelia):
+[robfig/cron](https://github.com/robfig/cron) — the most widely used Go cron library — has been unmaintained since 2020, accumulating 50+ open PRs and several critical panic bugs. go-cron is the actively maintained successor, fixing those issues and adding features demanded by real-world users like [weaviate](https://github.com/weaviate/weaviate) and [ofelia](https://github.com/lufox-digital/ofelia):
 
 | Area | robfig/cron | go-cron |
 |------|----------|-----------|
@@ -625,4 +625,4 @@ MIT License — see [LICENSE](LICENSE) for details.
 
 ---
 
-*go-cron is maintained by [Netresearch](https://github.com/netresearch). Originally based on the cron library created by [Rob Figueiredo](https://github.com/robfig).*
+*go-cron is maintained by [Lufox](https://github.com/lufox-digital). Originally based on the cron library created by [Rob Figueiredo](https://github.com/robfig).*

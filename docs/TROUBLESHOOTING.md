@@ -475,4 +475,4 @@ c := cron.New(cron.WithObservability(hooks))
 1. Check [FAQ.md](FAQ.md) for common questions
 2. Review [ARCHITECTURE.md](ARCHITECTURE.md) for internal behavior
 3. See [DST_HANDLING.md](DST_HANDLING.md) for timezone edge cases
-4. Open an issue: https://github.com/netresearch/go-cron/issues
+4. Open an issue: https://github.com/lufox-digital/go-cron/issues

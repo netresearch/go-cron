@@ -103,5 +103,5 @@ See [adr/README.md](adr/README.md) for the complete ADR index and template.
 ## External Resources
 
 - [pkg.go.dev documentation](https://pkg.go.dev/github.com/netresearch/go-cron)
-- [GitHub repository](https://github.com/netresearch/go-cron)
-- [Issue tracker](https://github.com/netresearch/go-cron/issues)
+- [GitHub repository](https://github.com/lufox-digital/go-cron)
+- [Issue tracker](https://github.com/lufox-digital/go-cron/issues)

@@ -17,13 +17,13 @@ Instead, please report them via one of these methods:
 
 ### Option 1: GitHub Security Advisories (Preferred)
 
-1. Go to the [Security Advisories](https://github.com/netresearch/go-cron/security/advisories) page
+1. Go to the [Security Advisories](https://github.com/lufox-digital/go-cron/security/advisories) page
 2. Click "Report a vulnerability"
 3. Provide details about the vulnerability
 
 ### Option 2: Email
 
-Send an email to security@netresearch.de with:
+Send an email to security@lufox.de with:
 
 - Description of the vulnerability
 - Steps to reproduce
