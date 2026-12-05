@@ -87,7 +87,7 @@ These words mean one thing across the rules, the grammar and the notes.
 | fixed | One value the hash key picks: "a fixed minute", "a fixed day of the month". It can differ between keys and stays the same for one key | T4, T9, R7, D7, X4, H1, H2, H3, H4, H5, H6, H7, H8, H10, H12, H13, H14, H15, H16, H17, H18, H19, H20, H21, H22, H23, H24, N1, N2, N3, N4, N5, N7, N8 | It says what a reader can rely on: the value does not change. "hashed" only says how it was picked |
 | hash key | The key every `H` in a spec takes its value from | H1, H6, N2, N3, N4 | The key picks the value, so it is the subject of the closing clause: "the hash key fixes the minute" |
 | hashed | Written with `H` and not one value: a hashed step (`H/15`), a wrapped hashed range (`H(50-10)/5`). A term of these rules: no description or note uses it | T9, H2, H14, H17, H19, H20, H22, H23, H24, N1, N2, N3, N5, N7, N8 | The rules need a name for the syntax; the reader needs what it does, which is "fixed", a count, or a list |
-| h, k, j, m, n, p | The letters a note uses for fixed values, in turn: "at minutes h and h+30, where h is a fixed minute from 0 to 29" | N2, N3, N5, N6 | The note can state every value a step selects without knowing the key |
+| h, k, j, m, n, p | The letters a note uses for fixed values, in turn: "at minutes h and h+30 past the hour, where h is a fixed minute from 0 to 29" | N2, N3, N5, N6 | The note can state every value a step selects without knowing the key |
 | depending on the hash key | Closes a note that lists each set of values a key can pick | N2, N3, N4 | A short list of outcomes is easier to read than a variable, and a wrapped range has no simple variable form |
 | runs | The number of times a hashed step runs in its period: "4 runs in every hour", "1 or 2 runs" | T9, X6, H2, H15, H21, H23, H24, N3 | With `H` the values change by key, so the count is the part that holds for every key |
 | named day | Sunday thru Saturday, and nothing else. A fixed day, a day of the month, `L` and `W` are not named days | T6, T9, R2, D7, H18, P2 | A named day takes "12 am": "midnight on Friday" could mean the end of Friday |
@@ -127,14 +127,14 @@ which form a spec gets. Each has an ID, which the grammar cites.
 | G7 | Clause order: time, day, month, year, then the note, then the alternatives, then the zone, then the short-month clause, then the hash key clause |
 | G8 | No comma before a trailing clause such as "every day". A list of three or more takes the serial comma: "at minutes 0, 15, 30, and 45 past the hour" |
 | G10 | A combination of fields the grammar has no form for renders field by field; a written zone follows as one more item, after a comma: "…, day of week 1, Berlin time, 1 hour ahead of UTC, 2 hours from March to October" |
-| G11 | A spec that never runs reads "never runs": a day that none of the written months and years has (`0 0 30 2 *`, `0 0 29 2 * 2027`, `0 0 31W 4 *`, `0 0 L-30 2 *`), a day that cannot be the counted day of the week (`0 0 1 * MON#2`), and an H day that no key can find in them (`0 0 H(30-31) 2 *`). Every `H` in a spec takes its value from one hash, so the test covers the combinations the parser can produce: `0 0 H(29-31) 1 H(1-3) 2028` never runs, as none of its three pairs of a day and a day of the week occurs in January 2028. Past 8,192 hash values, each `H` is tested on its own. It reads the calendar, not `Next`, which looks 5 years ahead: `0 0 * 2 MON#5` is described, as it runs in 2044 |
+| G11 | A spec that never runs reads "never runs": a day that none of the written months and years has (`0 0 30 2 *`, `0 0 29 2 * 2027`, `0 0 31W 4 *`, `0 0 L-30 2 *`), a day that cannot be the counted day of the week (`0 0 1 * MON#2`), and an H day that no key can find in them (`0 0 H(30-31) 2 *`). Every `H` in a spec takes its value from one hash, so the test covers the combinations the parser can produce: `0 0 H(29-31) 1 H(1-3) 2028` never runs, as none of its three pairs of a day and a day of the week occurs in January 2028. Past 8,192 hash values, each `H` is tested on its own; so it is past 1,024 pairs of a hash value and a kind of year, when a year, `L`, `W` or `#` is written and the test reads the calendar year by year, one year of each of the 14 kinds. It reads the calendar, not `Next`, which looks 5 years ahead: `0 0 * 2 MON#5` is described, as it runs in 2044 |
 
 ### Time fields
 
 | ID | Rule |
 |---|---|
 | T1 | Values lead. Seconds and minutes list up to 6 values. Past that, evenly spaced values show the first 3, "…", the last, and a note: "(every 7 minutes, starting over each hour)". Two fields cut short share one parenthesis, joined with "; ". "starting over each …" appears when the gap across the boundary differs from the step. Hours follow R8, R9 and T4 |
-| T2 | A list renders the union of its values, sorted and once each, with consecutive values as a range. A list that a step describes exactly renders as that step (`1,3,5,7,9,11,13,15` reads like `1-15/2`) |
+| T2 | A list renders the union of its values, sorted and once each, with consecutive values as a range. A list that a step describes exactly renders as that step (`1,3,5,7,9,11,13,15` reads like `1-15/2`). Hours in clock times are the exception (T4): a list names each hour, so `0 1,2,3,4,5,6,7 * * *` reads "at 1 am, 2 am, 3 am, 4 am, 5 am, 6 am, and 7 am every day", while the range `0 1-7 * * *`, past 6 hours, reads "at the top of every hour from 1 am thru 7 am every day" |
 | T3 | A field that covers its range is every value. After a leading "every …", such fields are left out. T3 comes first: however the field is written (a range, a list, `1-7`, a wrapped range), it reads as the star before T4 and D7 apply |
 | T4 | Clock times when the second is fixed and either one hour has up to 6 minutes, or one minute falls on hours written as a list (all values; a list of every hour is T3) or a range of up to 6 hours |
 | T5 | Span form: several minutes over one hour range open with the first and last run of the day: "from 9 am thru 5:56 pm every day, at minutes 0, 7, 14, … 56 past each hour" |
@@ -178,7 +178,7 @@ which form a spec gets. Each has an ID, which the grammar cites.
 
 | ID | Rule |
 |---|---|
-| X1 | "the last day of the month", "the last weekday of the month", "the weekday nearest the 15th", "the third Friday", "the last Friday" |
+| X1 | "the last day of the month", "the last weekday of the month", "the weekday nearest the 15th", "the third Friday", "the last Friday". A counted day of the week that the list also names plainly drops out, as that day runs every week: `SAT,SAT#4` reads "on Saturday" |
 | X2 | `L-n`: "N days before the last day of the month", with no "on" |
 | X3 | A mixed list follows D2: the ordinals and the last day share one "the" ("the 1st, 15th, and last day of the month"). An item of another kind keeps its own words ("the weekday nearest the 15th and the last day of the month"). Items read in the order of the days they name, with the days before the last day at the end, closest first. A list starting with one takes no "on" |
 | X4 | Both day fields join as D5; an ORed item takes "any" ("any Monday and any last Friday"), beside a fixed day too ("any Monday and a fixed day of the week"). "a fixed" itself takes none |
@@ -372,13 +372,14 @@ hashed: "at" fixed "past" "every" "hour" hourrange [everyday]             // R9
       | "at" fixed "at" "the" "top" "of" fixed [everyday]                 // H24, H16
 counted: [toplead ","] count "in" "every" unit [cplace] apart             // H2
        | ("every" "minute" | "at" "minutes" vlist | "at" fixed) "during" cnt "hours" "in" "every" "day" apart   // H14, H22
-       | count "in" "every" unit [cplace] "," "at" overlap   // H6, H15, H21
+       | cnt "runs" "in" "every" unit [hplace] "," "at" overlap   // H6, H15, H21
        | count "in" "every" unit apart "," hstep                        // H23
        | count ("within" ("minute" INT | "minutes" vlist) [hourjoin] | "past" "the" "top" "of" tophours) apart   // H24
 toplead: "at" "the" "top" "of" "the" "hour" | "at" INT ("minute" | "minutes") "past" "the" "hour"
 cnt: INT | INT "or" INT
 count: cnt ("run" | "runs")
-cplace: between | hourrange | "during" hours | "from" crange "and" "during" "the" clock "hour" | "during" "the" clock "hour" "and" "from" crange
+cplace: between | hplace
+hplace: hourrange | "during" hours | "from" crange "and" "during" "the" clock "hour" | "during" "the" clock "hour" "and" "from" crange
 apart: "," INT units "apart" "," "starting" "from" fixed
 overlap: "the" "top" "of" "the" "hour" "and" fixed "past" "it"             // H4
        | fixed "and" fixed                                                // H6

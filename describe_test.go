@@ -329,6 +329,10 @@ var describeGoldens = []struct {
 	{spec: "0 0 * * 7#1", opts: []DescribeOption{withExt}, want: "at 12 am on the first Sunday"},
 	{spec: "0 0 * * MON,FRI#3", opts: []DescribeOption{withExt}, want: "at 12 am on Monday and the third Friday"},
 	{spec: "0 0 * * FRI#3,5#3", opts: []DescribeOption{withExt}, want: "at 12 am on the third Friday"},
+	{spec: "0 0 * * SAT,SAT#4", opts: []DescribeOption{withExt}, want: "at 12 am on Saturday"},
+	{spec: "0 0 * * 6,SAT#L,FRI#3", opts: []DescribeOption{withExt}, want: "at 12 am on Saturday and the third Friday"},
+	{spec: "0 0 * * 7,SUN#2", opts: []DescribeOption{withExt}, want: "at 12 am on Sunday"},
+	{spec: "0 0 1 * SAT,SAT#4", opts: []DescribeOption{withExtOr}, want: "at 12 am on the 1st of the month or on any Saturday"},
 	{spec: "0 0 13 * FRI#2", opts: []DescribeOption{withExt}, want: "at 12 am on the 13th of the month when it falls on the second Friday"},
 	{spec: "0 0 13 * MON,FRI#L", opts: []DescribeOption{withExtOr}, want: "at 12 am on the 13th of the month or on any Monday and any last Friday"},
 	{spec: "0 0 LW,L * *", opts: []DescribeOption{withExt}, want: "at midnight on the last weekday and the last day of the month"},
@@ -984,6 +988,18 @@ func TestDayStepCountsWrittenMonths(t *testing.T) {
 		if lo != wantLo || hi != wantHi {
 			t.Errorf("%s: parser runs %d to %d days in a month, count says %d to %d", spec, lo, hi, wantLo, wantHi)
 		}
+	}
+}
+
+// TestDayMissingBoundsTheWalk checks that the never-runs check walks at most
+// maxDayWalk pairs of a hash value and a kind of year: this spec's H items
+// repeat over 5,005 hash values, each read over the 14 kinds of year.
+func TestDayMissingBoundsTheWalk(t *testing.T) {
+	p := MustNewParser(Minute | Hour | Dom | Month | Dow | Hash | DowNth)
+	start := time.Now()
+	got, err := p.WithHashKey("key").DescribeSpec("0 0 H(8-31)/5,H(8-31)/7,H(8-31)/11,H(8-31)/13 * MON#1")
+	if elapsed := time.Since(start); err != nil || got != "never runs" || elapsed > time.Second {
+		t.Errorf("got %q, %v in %v, want \"never runs\" within a second", got, err, elapsed)
 	}
 }
 

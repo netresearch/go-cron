@@ -129,6 +129,11 @@ func hashReach(field string, r bounds) (bits uint64) {
 // the bound.
 const maxHashWalk = 1 << 13
 
+// maxDayWalk bounds the pairs of a hash value and a kind of year the
+// never-runs check walks, as each pair walks a year day by day. The specs
+// the rules describe walk at most 434.
+const maxDayWalk = 1 << 10
+
 // hashPeriod returns how many hash values H item it takes to repeat, as the
 // parser reads the hash: a step takes hash%step and, when that falls past the
 // range, hash/step%size; a single value hash%size and, for a second Sunday in
@@ -210,12 +215,12 @@ func (f hashDateField) at(h uint64) uint64 {
 // anyPick reports whether try holds for s with its date fields as some key
 // picks them. Every H in a spec takes its value from one hash, so the picks
 // move together (G11): this walks the hash values, not each H on its own. Past
-// maxHashWalk it tries once with every value each H can pick.
-func (p Parser) anyPick(s *SpecSchedule, fields []string, try func(*SpecSchedule) bool) bool {
+// limit hash values it tries once with every value each H can pick.
+func (p Parser) anyPick(s *SpecSchedule, fields []string, limit uint64, try func(*SpecSchedule) bool) bool {
 	pick := *s
 	date := p.hashDateFields(&pick, s, fields)
 	period, ok := hashWalkPeriod(date)
-	if !ok {
+	if !ok || period > limit {
 		for _, f := range date {
 			*f.bits = f.plain | hashReach(f.field, f.r)
 		}

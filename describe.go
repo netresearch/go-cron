@@ -278,16 +278,17 @@ type describer struct {
 // day none of the written months and years has ("0 0 30 2 *", "0 0 29 2 *
 // 2027", "0 0 31W 4 *"), or a day that cannot be the counted day of the week
 // ("0 0 1 * MON#2"). With H in a date field it asks this of every set of values
-// a key can pick, up to maxHashWalk: "0 0 H(30-31) 2 *" never runs for any key,
-// while "0 0 H(29-31) 2 *" runs for some. It reads the calendar, not Next, which looks only some
-// years ahead: "0 0 * 2 MON#5" next runs in 2044.
+// a key can pick, up to maxHashWalk, or maxDayWalk with the kinds of year:
+// "0 0 H(30-31) 2 *" never runs for any key, while "0 0 H(29-31) 2 *" runs for
+// some. It reads the calendar, not Next, which looks only some years ahead:
+// "0 0 * 2 MON#5" next runs in 2044.
 func (p Parser) dayMissing(sch Schedule, fields []string) bool {
 	s, ok := sch.(*SpecSchedule)
 	if !ok || len(s.Year)+len(s.DomConstraints)+len(s.DowConstraints) == 0 {
 		return p.noKeyFindsDay(sch, fields)
 	}
 	years := calendarYears(s.Year)
-	return !p.anyPick(s, fields, func(pick *SpecSchedule) bool { return dayInYears(pick, years) })
+	return !p.anyPick(s, fields, maxDayWalk/uint64(len(years)), func(pick *SpecSchedule) bool { return dayInYears(pick, years) })
 }
 
 // dayInYears reports whether s matches a day in any of years.
@@ -345,7 +346,7 @@ func (p Parser) noKeyFindsDay(sch Schedule, fields []string) bool {
 	if !ok {
 		return false
 	}
-	return !p.anyPick(s, fields, func(pick *SpecSchedule) bool {
+	return !p.anyPick(s, fields, maxHashWalk, func(pick *SpecSchedule) bool {
 		return !dayNeverMatches(pick.Dom, pick.Month, pick.Dow, pick.DomConstraints, p.options&DowOrDom != 0)
 	})
 }
@@ -381,7 +382,7 @@ func (p Parser) describeDays(d *describer, domField, dowField string, hd, hw has
 	}
 	var days, nth []string
 	if dowSet {
-		days, nth = wd.runWords(wd.vals), nthDays(dowNth)
+		days, nth = wd.runWords(wd.vals), nthDays(dowNth, wd.vals)
 	}
 	d.dayName = len(days)+len(nth) > 0 // a fixed day is not a named day (D7)
 	dowWords := dowItems(days, nth, or)
@@ -485,13 +486,17 @@ func splitItems(field string, special *regexp.Regexp) (plain, matched []string) 
 var nthNames = []string{"", "first", "second", "third", "fourth", "fifth"}
 
 // nthDays names "#" items, "third Friday" or "last Friday", once each, in
-// written order (X1).
-func nthDays(items []string) []string {
+// written order (X1). An item whose day the plain days already name runs on
+// none they miss, so it drops out: "SAT,SAT#4" is every Saturday.
+func nthDays(items []string, plain []uint) []string {
 	var out []string
 	for _, it := range items {
 		day, n, _ := strings.Cut(it, "#")
 		// The spec parsed, so the day and the occurrence are valid.
 		v, _ := parseIntOrName(day, dow.names)
+		if slices.ContainsFunc(plain, func(p uint) bool { return p%7 == v%7 }) {
+			continue
+		}
 		word := "last"
 		if !strings.EqualFold(n, "L") {
 			i, _ := mustParseInt(n)

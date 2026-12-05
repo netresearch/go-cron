@@ -496,7 +496,7 @@ func namesNotRunSpec(p Parser, spec, desc, note string, sched *time.Location) ([
 		return append(bad, namesNotRun(desc, sch, 0)...), nil
 	}
 	if desc == "never runs" {
-		if p.anyPick(s, fields, func(pick *SpecSchedule) bool { return runsSomeYear(anyDay(pick, false, false)) }) {
+		if p.anyPick(s, fields, maxHashWalk, func(pick *SpecSchedule) bool { return runsSomeYear(anyDay(pick, false, false)) }) {
 			return append(bad, desc), nil
 		}
 		return bad, nil
