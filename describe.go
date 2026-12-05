@@ -123,10 +123,45 @@ func (p Parser) withPlaceholderKey(spec string) Parser {
 		return p
 	}
 	// A spec that fails to split fails again in Parse.
-	if _, _, fields, _, err := p.specFields(spec); err == nil && len(fields) > 4 && containsHashExpr(fields[3:5]) {
+	if _, fields, _, err := p.fieldsOf(spec); err == nil && len(fields) > 4 && containsHashExpr(fields[3:5]) {
 		p.options &^= StrictDays
 	}
 	return p
+}
+
+// neverRuns is the description of a spec whose days the calendar never has
+// (G11).
+const neverRuns = "never runs"
+
+// fieldsOf splits spec as specFields does, without loading its zone.
+func (p Parser) fieldsOf(spec string) (descriptor string, fields []string, yearField string, err error) {
+	_, rest, err := splitTimezone(spec)
+	if err != nil {
+		return "", nil, "", err
+	}
+	return p.splitFields(rest)
+}
+
+// specZone returns the zone spec writes, or time.Local, for sch, spec's
+// schedule from p.Parse. Without a cache that is the zone Parse just loaded
+// into sch. With one, Parse can return a schedule whose zone no longer loads,
+// so the zone is loaded again and its error returned.
+func (p Parser) specZone(spec string, sch Schedule) (*time.Location, error) {
+	if s, ok := sch.(*SpecSchedule); ok && p.cache == nil {
+		return s.Location, nil
+	}
+	loc, _, err := parseTimezone(spec)
+	return loc, err
+}
+
+// describeFields returns specFields' results for spec and its schedule sch,
+// with the zone from specZone.
+func (p Parser) describeFields(spec string, sch Schedule) (loc *time.Location, descriptor string, fields []string, yearField string, err error) {
+	if loc, err = p.specZone(spec, sch); err != nil {
+		return nil, "", nil, "", err
+	}
+	descriptor, fields, yearField, err = p.fieldsOf(spec)
+	return loc, descriptor, fields, yearField, err
 }
 
 // describe returns the description of spec and its note (N1–N8). sched is
@@ -138,9 +173,7 @@ func (p Parser) describe(spec string, sched *time.Location) (desc, note string, 
 	if err != nil {
 		return "", "", err
 	}
-	// The split loads a written zone again: with WithCache, Parse can return a
-	// schedule whose zone no longer loads.
-	loc, descriptor, fields, yearField, err := p.specFields(spec)
+	loc, descriptor, fields, yearField, err := p.describeFields(spec, sch)
 	if err != nil {
 		return "", "", err
 	}
@@ -159,7 +192,7 @@ func (p Parser) describe(spec string, sched *time.Location) (desc, note string, 
 		return p.describeLiteral(spec, fields, yearField, zone), znote, nil
 	}
 	if p.dayMissing(sch, fields) {
-		return "never runs", "", nil
+		return neverRuns, "", nil
 	}
 	h := [3]hashField{splitHash(fields[0], seconds), splitHash(fields[1], minutes), splitHash(fields[2], hours)}
 	hd, dates, ok := p.splitDates(fields)
@@ -313,15 +346,25 @@ func calendarYears(written map[int]struct{}) []int {
 		}
 	}
 	var years []int
-	seen := map[[2]int]bool{}
+	seen := map[int]bool{}
 	for y := range written {
-		kind := [2]int{int(time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC).Weekday()), time.Date(y, time.March, 0, 0, 0, 0, 0, time.UTC).Day()}
-		if !seen[kind] {
+		if kind := yearKind(y); !seen[kind] {
 			seen[kind] = true
 			years = append(years, y)
 		}
 	}
 	return years
+}
+
+// yearKind returns which of the 14 calendars year y follows: the day of the
+// week of January 1, plus 7 in a leap year. Years of one kind put the same
+// dates on the same days of the week.
+func yearKind(y int) int {
+	k := int(time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC).Weekday())
+	if daysIn(y, time.February) == 29 {
+		k += 7
+	}
+	return k
 }
 
 // strictDaysError returns the parser's error when strict was dropped for the
@@ -741,12 +784,12 @@ func allDescribable(fields []string) bool {
 var literalNames = []string{seconds.name, minutes.name, hours.name, dom.name, months.name, dow.name}
 
 // describeLiteral names each field spec wrote, as written. fields and
-// yearField are spec's fields from specFields, which fill in the fields
+// yearField are spec's fields from fieldsOf, which fill in the fields
 // spec left out. zone, the clause of a written zone, follows as one more
 // item (Z7).
 func (p Parser) describeLiteral(spec string, fields []string, yearField, zone string) string {
 	// The spec parsed, so neither step can fail.
-	_, rest, _ := parseTimezone(spec)
+	_, rest, _ := splitTimezone(spec)
 	tokens := strings.Fields(rest)
 	written, _, _ := p.handleYearExtraction(tokens)
 	opts, _, _ := processOptionalFlags(p.options)

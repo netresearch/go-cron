@@ -809,17 +809,6 @@ func namesNotRun(desc string, sch Schedule, pool uint64) []string {
 	return append(checkNamedTimes(desc, anyDay(sch, true, true)), checkNamedDates(desc, sch, pool)...)
 }
 
-// yearKind returns which of the 14 calendars year y follows: the day of the
-// week of January 1, plus 7 in a leap year. Years of one kind put the same
-// dates on the same days of the week.
-func yearKind(y int) int {
-	k := int(time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC).Weekday())
-	if daysIn(y, time.February) == 29 {
-		k += 7
-	}
-	return k
-}
-
 // runsSomeYear reports whether sch runs in a year it allows, or, when it
 // allows any, in a year from firstYear on. Whether a year has a run depends
 // only on its yearKind, so it asks Next() from the first year of each kind:
