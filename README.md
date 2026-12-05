@@ -2,7 +2,7 @@
 [![CI](https://github.com/lufox-digital/go-cron/actions/workflows/ci.yml/badge.svg)](https://github.com/lufox-digital/go-cron/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/netresearch/go-cron/graph/badge.svg)](https://codecov.io/gh/netresearch/go-cron)
 [![CodeQL](https://img.shields.io/github/actions/workflow/status/lufox-digital/go-cron/codeql.yml?label=CodeQL)](https://github.com/lufox-digital/go-cron/security/code-scanning)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/netresearch/go-cron/badge)](https://scorecard.dev/viewer/?uri=github.com/netresearch/go-cron)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/lufox-digital/go-cron/badge)](https://scorecard.dev/viewer/?uri=github.com/lufox-digital/go-cron)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/11696/badge)](https://www.bestpractices.dev/projects/11696)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/lufox-digital/go-cron)](go.mod)
 [![Latest Release](https://img.shields.io/github/v/release/lufox-digital/go-cron)](https://github.com/lufox-digital/go-cron/releases)
